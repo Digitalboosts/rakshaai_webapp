@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { Search, Shield, CheckCircle, Globe2, Lock, Zap, Brain, Database, Wifi, FileCheck2, Paperclip, X, PhoneCall, IndianRupee } from "lucide-react";
 import { motion, AnimatePresence } from "@/components/ui/NoMotion";
 import { getUserId } from "@/lib/userId";
+import { clearUserProfileCache } from "@/lib/auth/profile-client";
 import { useToast } from "./ui/Toast";
 
 const DOCUMENT_MAX_FILE_SIZE = 15 * 1024 * 1024; // 15MB
@@ -223,6 +224,7 @@ export default function UrlInput({ content, initialType = "is_website" }: UrlInp
 
     // API call helper with proper error handling
     const redirectToLogin = () => {
+        clearUserProfileCache();
         const next = `${window.location.pathname}${window.location.search}`;
         router.push(`/login?next=${encodeURIComponent(next)}`);
     };

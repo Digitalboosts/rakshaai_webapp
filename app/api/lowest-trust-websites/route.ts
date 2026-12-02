@@ -1,4 +1,7 @@
 import { NextResponse } from "next/server";
+import { revalidateTag } from "next/cache";
+
+const CACHE_TAG = "lowest-trust-websites";
 
 export async function GET() {
     try {
@@ -9,7 +12,9 @@ export async function GET() {
                 headers: {
                     "Content-Type": "application/json",
                 },
-                cache: "no-store",
+                // Public, non-user-specific list: reuse for 12 hours instead of hitting
+                // the backend on every page view.
+                next: { revalidate: 43200, tags: [CACHE_TAG] }, // 12 hours
             }
         );
 
@@ -21,7 +26,17 @@ export async function GET() {
         }
 
         const data = await response.json();
-        return NextResponse.json(data);
+
+        // Next only caches HTTP 200s, but a 200 with success:false would otherwise
+        // be served for 12 hours. Drop it so the next visitor refetches.
+        if (!data?.success) {
+            revalidateTag(CACHE_TAG, { expire: 0 });
+            return NextResponse.json(data);
+        }
+
+        return NextResponse.json(data, {
+            headers: { "Cache-Control": "public, s-maxage=43200, stale-while-revalidate=3600" },
+        });
     } catch (error) {
         console.error("Error fetching lowest trust websites:", error);
         return NextResponse.json(

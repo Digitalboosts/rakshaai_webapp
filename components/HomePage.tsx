@@ -17,36 +17,13 @@ interface HomePageProps {
 
 export default function HomePage({ content }: HomePageProps) {
   const { hero, stats, features, howItWorks, cta, urlInput, reviewCTA } = content;
-  const [trending, setTrending] = useState([]);
-  const [lowestTrust, setLowestTrust] = useState<any[]>([]);
+  // The slider components fetch their own data; this only defers mounting the
+  // lowest-trust slider (same 1.5s delay as before) so it doesn't compete with first paint.
+  const [showLowestTrust, setShowLowestTrust] = useState(false);
   const BACKEND_BASE_URL = process.env.NEXT_PUBLIC_BACKEND_API_URL;
 
-  // Defer non-critical data fetching
   useEffect(() => {
-    const timer = setTimeout(() => {
-      fetch('/api/trending-websites')
-        .then(res => res.json())
-        .then(data => {
-          if (data?.success) {
-            setTrending(data.trending_websites || []);
-          }
-        })
-        .catch(() => { });
-    }, 1000);
-    return () => clearTimeout(timer);
-  }, []);
-
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      fetch('/api/lowest-trust-websites')
-        .then(res => res.json())
-        .then(data => {
-          if (data?.success) {
-            setLowestTrust(data.lowest_trust_websites || []);
-          }
-        })
-        .catch(() => { });
-    }, 1500);
+    const timer = setTimeout(() => setShowLowestTrust(true), 1500);
     return () => clearTimeout(timer);
   }, []);
 
@@ -110,7 +87,7 @@ export default function HomePage({ content }: HomePageProps) {
       </section>
       {/* Trending Websites */}
       <TrendingWebsitesSection />
-      {lowestTrust.length > 0 && (
+      {showLowestTrust && (
         <LowestTrustSlider />
       )}
 

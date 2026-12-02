@@ -1,5 +1,7 @@
 import 'server-only';
 
+import { cache } from 'react';
+
 import type { CommunityScamReport, ScamReportKind, ScamReportPageData } from '@/types/scam-report';
 
 const BACKEND_BASE_URL =
@@ -76,7 +78,8 @@ function normalizeReportData(raw: Record<string, unknown>, slug: string, expecte
   };
 }
 
-export async function getScamReportBySlug(slug: string, expectedKind: ScamReportKind): Promise<ScamReportPageData | null> {
+// cache(): generateMetadata and the page share one backend request per render.
+export const getScamReportBySlug = cache(async function getScamReportBySlug(slug: string, expectedKind: ScamReportKind): Promise<ScamReportPageData | null> {
   if (!slug || !BACKEND_BASE_URL) return null;
 
   try {
@@ -105,7 +108,7 @@ export async function getScamReportBySlug(slug: string, expectedKind: ScamReport
     console.error(`Failed to fetch ${expectedKind} report for ${slug}:`, error);
     return null;
   }
-}
+});
 
 export const getPhoneReportBySlug = (slug: string) => getScamReportBySlug(slug, 'phone');
 

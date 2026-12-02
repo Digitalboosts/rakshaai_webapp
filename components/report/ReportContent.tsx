@@ -68,8 +68,9 @@ export default function ReportContent({ initialData, analyzedUrl, slug }: Report
   }>>([]);
   const [initialEvidenceIndex, setInitialEvidenceIndex] = useState(0);
   const [showAllSANs, setShowAllSANs] = useState(false);
-  const [trending, setTrending] = useState([]);
-  const [lowestTrust, setLowestTrust] = useState<any[]>([]);
+  // The slider components fetch their own data; this only defers mounting the
+  // lowest-trust slider (same 1.5s delay as before) so it doesn't compete with first paint.
+  const [showLowestTrust, setShowLowestTrust] = useState(false);
 
   // ...existing state/hooks...
   const [downloadUrl, setDownloadUrl] = useState("");
@@ -101,32 +102,8 @@ export default function ReportContent({ initialData, analyzedUrl, slug }: Report
     }
   }, [slug, analyzedUrl, initialData]);
 
-  // Defer non-critical data fetching
   useEffect(() => {
-    const timer = setTimeout(() => {
-      fetch('/api/trending-websites')
-        .then(res => res.json())
-        .then(data => {
-          if (data?.success) {
-            setTrending(data.trending_websites || []);
-          }
-        })
-        .catch(() => { });
-    }, 1000);
-    return () => clearTimeout(timer);
-  }, []);
-
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      fetch('/api/lowest-trust-websites')
-        .then(res => res.json())
-        .then(data => {
-          if (data?.success) {
-            setLowestTrust(data.lowest_trust_websites || []);
-          }
-        })
-        .catch(() => { });
-    }, 1500);
+    const timer = setTimeout(() => setShowLowestTrust(true), 1500);
     return () => clearTimeout(timer);
   }, []);
 
@@ -716,7 +693,7 @@ export default function ReportContent({ initialData, analyzedUrl, slug }: Report
       </div>
 
       <div className="from-zinc-50 to-white glass rounded-2xl  border-2 border-indigo-100 dark:border-indigo-900/30  sm:py-8">
-        {lowestTrust.length > 0 && (
+        {showLowestTrust && (
           <LowestTrustSlider />
         )}
       </div>

@@ -5,6 +5,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { ChevronDown, History, LogIn, LogOut, Menu, UserRound, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { clearUserProfileCache, fetchUserProfile } from "@/lib/auth/profile-client";
 
 const ReviewSubmissionModal = dynamic(() => import("./ReviewSubmissionModal"), {
   ssr: false,
@@ -88,9 +89,8 @@ export default function Navbar({ content }: NavbarProps) {
 
   useEffect(() => {
     let active = true;
-    fetch("/api/user-auth/profile", { cache: "no-store" })
-      .then(async (response) => (response.ok ? response.json() : null))
-      .then((data) => { if (active) setUserProfile(data?.profile ?? null); })
+    fetchUserProfile<UserProfile>()
+      .then((profile) => { if (active) setUserProfile(profile ?? null); })
       .catch(() => { if (active) setUserProfile(null); })
       .finally(() => { if (active) setProfileLoading(false); });
     return () => { active = false; };
@@ -111,6 +111,7 @@ export default function Navbar({ content }: NavbarProps) {
 
   const logout = async () => {
     await fetch("/api/user-auth/logout", { method: "POST" }).catch(() => undefined);
+    clearUserProfileCache();
     setUserProfile(null);
     setUserMenuOpen(false);
     setMobileOpen(false);

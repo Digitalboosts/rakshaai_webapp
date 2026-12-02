@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { hasValidUserSession } from "@/lib/auth/validate-user-session";
+import { getLocalTokenStatus, hasValidUserSession } from "@/lib/auth/validate-user-session";
 const NEXT_PUBLIC_BACKEND_API_URL = process.env.NEXT_PUBLIC_BACKEND_API_URL;
 
 function getBackendApiUrl(path: string) {
@@ -107,13 +107,22 @@ async function triggerMaliciousWebsiteCheck(slug: string, token: string) {
 export async function POST(request: NextRequest) {
     try {
         const token = request.cookies.get('user_token')?.value;
-        if (!(await hasValidUserSession(request))) {
+        if (!token) {
             return NextResponse.json(
                 { error: "Please log in to run a scam check.", code: "AUTH_REQUIRED" },
                 { status: 401 }
             );
         }
-        if (!token) {
+        // Previously every scan made an extra backend call (auth/user/profile/)
+        // just to validate the session. The token's expiry is now checked
+        // locally; the backend verifies the token itself on calculate/trust-score
+        // and returns 401, which the client already treats as "log in again".
+        // Only if the token can't be decoded do we fall back to the network check.
+        const tokenStatus = getLocalTokenStatus(token);
+        if (
+            tokenStatus === 'expired' ||
+            (tokenStatus === 'unknown' && !(await hasValidUserSession(request)))
+        ) {
             return NextResponse.json(
                 { error: "Please log in to run a scam check.", code: "AUTH_REQUIRED" },
                 { status: 401 }
@@ -147,6 +156,15 @@ export async function POST(request: NextRequest) {
         // if (!response.ok) {
         //     throw new Error('Failed to fetch trust score');
         // }
+
+        // Backend rejected the token (e.g. revoked/invalid signature): same
+        // response the old pre-check gave, so the client redirects to login.
+        if (response.status === 401) {
+            return NextResponse.json(
+                { error: "Please log in to run a scam check.", code: "AUTH_REQUIRED" },
+                { status: 401 }
+            );
+        }
 
         const result = await response.json();
 

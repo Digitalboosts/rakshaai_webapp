@@ -1,3 +1,4 @@
+import { cache } from "react";
 import DefaultLayout from "@/components/DefaultLayout";
 import Link from "next/link";
 import {
@@ -39,7 +40,10 @@ function decodeSlug(slug?: string) {
   }
 }
 
-async function fetchTrustReportApiData(
+// Wrapped in React cache() so generateMetadata and the page share ONE backend
+// request per render instead of calling trust/?slug= twice (no-store disables
+// Next's fetch dedup).
+const fetchTrustReportApiData = cache(async function fetchTrustReportApiData(
   slug?: string
 ): Promise<TrustReportFetchResult> {
   if (!slug) {
@@ -94,7 +98,7 @@ async function fetchTrustReportApiData(
   } catch (e: any) {
     return { apiData: null, error: String(e?.message || e) };
   }
-}
+});
 
 function getReportDomain(slug?: string, reportData?: any) {
   return normalizeWebsiteReportDomain(reportData, slug) || slug || "site";

@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { ArrowLeft, ArrowRight, BellRing, CalendarDays, CheckCircle2, History, Loader2, Mail, Phone, RefreshCw, ShieldCheck, Sparkles, UserRound, UsersRound } from 'lucide-react'
 import DefaultLayout from '@/components/DefaultLayout'
+import { clearUserProfileCache } from '@/lib/auth/profile-client'
 
 const inputClass = 'h-12 w-full min-w-0 rounded-xl border border-slate-200 bg-slate-50 pl-11 pr-3 text-sm text-slate-950 outline-none transition focus:border-indigo-500 focus:bg-white focus:ring-4 focus:ring-indigo-100 sm:h-14 sm:rounded-2xl sm:pl-12 sm:pr-4 dark:border-slate-700 dark:bg-slate-800 dark:text-white dark:focus:ring-indigo-950'
 
@@ -62,6 +63,7 @@ export default function UserRegisterPage() {
             const data = await response.json()
             if (!response.ok) throw new Error(data.error || 'Invalid or expired OTP.')
             setStep('success')
+            clearUserProfileCache()
             router.replace('/')
             router.refresh()
         } catch (requestError) {

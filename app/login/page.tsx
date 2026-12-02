@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { ArrowLeft, ArrowRight, BellRing, CheckCircle2, Globe2, History, Loader2, Mail, RefreshCw, ShieldCheck, Sparkles, Smartphone } from 'lucide-react'
 import DefaultLayout from '@/components/DefaultLayout'
+import { clearUserProfileCache } from '@/lib/auth/profile-client'
 
 export default function UserLoginPage() {
     const router = useRouter()
@@ -44,6 +45,7 @@ export default function UserLoginPage() {
             if (!response.ok) throw new Error(data.error || 'Invalid or expired OTP.')
             const requestedNext = new URLSearchParams(window.location.search).get('next')
             const destination = requestedNext?.startsWith('/') && !requestedNext.startsWith('//') ? requestedNext : '/'
+            clearUserProfileCache()
             router.replace(destination)
             router.refresh()
         } catch (requestError) { setError(requestError instanceof Error ? requestError.message : 'Unable to verify OTP.') } finally { setLoading(false) }
