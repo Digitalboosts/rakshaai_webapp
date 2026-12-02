@@ -1,20 +1,12 @@
 import type { Metadata, Viewport } from "next";
-import { Inter } from "next/font/google";
 import Script from "next/script";
+import { preload } from "react-dom";
 import { ThemeProvider } from "@/components/theme-provider";
 import { ToastProvider } from "@/components/ui/Toast";
 import { jsonLd, organizationSchema, websiteSchema } from "@/lib/seo/schema";
 import "./globals.css";
-
-const inter = Inter({
-  subsets: ["latin"],
-  display: "swap",
-  preload: true,
-  variable: "--font-inter",
-  adjustFontFallback: true,
-  fallback: ['system-ui', 'arial'],
-  weight: ['400', '500', '600', '700'],
-});
+// Self-hosted Inter (replaces next/font/google, which broke Vercel builds).
+import "./inter-font.css";
 
 export const metadata: Metadata = {
   metadataBase: new URL('https://rakshaai.co'),
@@ -100,6 +92,8 @@ export default function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  // Same preload next/font/google added for the latin subset (rendered once in <head>).
+  preload("/fonts/inter/v20/inter-latin.woff2", { as: "font", type: "font/woff2", crossOrigin: "anonymous" });
   const globalSchemas = [organizationSchema(), websiteSchema()];
 
   return (
@@ -115,7 +109,7 @@ export default function RootLayout({
           dangerouslySetInnerHTML={{ __html: jsonLd(globalSchemas) }}
         />
       </head>
-      <body className={`${inter.className} antialiased`}>
+      <body className="font-inter-root antialiased">
         {/* Google Tag Manager (noscript) - must be first child of body */}
         <noscript>
           <iframe src="https://www.googletagmanager.com/ns.html?id=GTM-KMSHWXF6"
