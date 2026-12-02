@@ -647,7 +647,7 @@ export default function ReportContent({ initialData, analyzedUrl, slug }: Report
             </div>
             <div className="flex flex-col sm:flex-row gap-4 justify-center">
               <button
-                onClick={() => window.location.href = "/"}
+                onClick={() => router.push("/")}
                 className="flex items-center justify-center space-x-2 px-6 py-3.5 glass rounded-xl font-semibold text-gray-900 dark:text-white hover:shadow-xl hover:scale-105 transition-all border-2 border-indigo-200 dark:border-indigo-800 hover:border-indigo-400 dark:hover:border-indigo-600"
               >
                 <Globe className="h-5 w-5" />

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { getTokenExpiryMs } from '@/lib/auth/validate-user-session'
 
 function profileEndpoint() {
     const versionedBase = process.env.NEXT_PUBLIC_BACKEND_API_URL?.replace(/^['"]|['"]$/g, '').replace(/\/$/, '')
@@ -28,7 +29,8 @@ export async function GET(request: NextRequest) {
         }
 
         const profile = data?.data?.user ?? data?.data ?? data?.user ?? data
-        return NextResponse.json({ success: true, profile })
+        // Lets the browser cache the profile only until the session token expires.
+        return NextResponse.json({ success: true, profile, token_expires_at: getTokenExpiryMs(token) })
     } catch (error) {
         console.error('User profile error:', error)
         return NextResponse.json({ error: 'Unable to contact the profile service.' }, { status: 502 })

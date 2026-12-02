@@ -5,7 +5,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { ChevronDown, History, LogIn, LogOut, Menu, UserRound, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { clearUserProfileCache, fetchUserProfile } from "@/lib/auth/profile-client";
+import { clearUserProfileCache, fetchUserProfile, subscribeToAuthChanges } from "@/lib/auth/profile-client";
 
 const ReviewSubmissionModal = dynamic(() => import("./ReviewSubmissionModal"), {
   ssr: false,
@@ -89,11 +89,17 @@ export default function Navbar({ content }: NavbarProps) {
 
   useEffect(() => {
     let active = true;
-    fetchUserProfile<UserProfile>()
-      .then((profile) => { if (active) setUserProfile(profile ?? null); })
-      .catch(() => { if (active) setUserProfile(null); })
-      .finally(() => { if (active) setProfileLoading(false); });
-    return () => { active = false; };
+    // Served from memory / sessionStorage when available; hits the API only when
+    // there's no fresh cached profile (see lib/auth/profile-client.ts).
+    const load = () =>
+      fetchUserProfile()
+        .then((profile) => { if (active) setUserProfile(profile ?? null); })
+        .catch(() => { if (active) setUserProfile(null); })
+        .finally(() => { if (active) setProfileLoading(false); });
+    load();
+    // Login/logout in another tab -> refresh what this tab's Navbar shows.
+    const unsubscribe = subscribeToAuthChanges(load);
+    return () => { active = false; unsubscribe(); };
   }, []);
 
   useEffect(() => {

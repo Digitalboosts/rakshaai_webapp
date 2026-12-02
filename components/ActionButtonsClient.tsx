@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import { useRouter } from "next/navigation";
 import { motion } from "framer-motion";
 import { Globe, Shield } from "lucide-react";
 import QRCode from "react-qr-code";
@@ -13,6 +14,7 @@ type Props = {
 };
 
 export default function ActionButtonsClient({ data, analyzedUrl }: Props) {
+  const router = useRouter();
   return (
     <motion.div
       initial={{ y: 20, opacity: 0 }}
@@ -28,7 +30,8 @@ export default function ActionButtonsClient({ data, analyzedUrl }: Props) {
           </div>
           <div className="flex flex-col sm:flex-row gap-4 justify-center">
             <button
-              onClick={() => (window.location.href = "/")}
+              // Client-side navigation: no full page reload (keeps cached profile, JS, CSS)
+              onClick={() => router.push("/")}
               className="flex items-center justify-center space-x-2 px-4 sm:px-6 py-3 sm:py-3.5 glass rounded-xl font-semibold text-sm sm:text-base text-gray-900 dark:text-white hover:shadow-xl hover:scale-105 transition-all border-2 border-indigo-200 dark:border-indigo-800 hover:border-indigo-400 dark:hover:border-indigo-600"
             >
               <Globe className="h-4 w-4 sm:h-5 sm:w-5" />
