@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { hasValidUserSession } from "@/lib/auth/validate-user-session";
+import { getLocalTokenStatus, hasValidUserSession } from "@/lib/auth/validate-user-session";
 
 const NEXT_PUBLIC_BACKEND_API_WITHOUT_VERSION = process.env.NEXT_PUBLIC_BACKEND_API_WITHOUT_VERSION;
 const API_KEY = process.env.TRUSTFINDER_API_KEY || process.env.BACKEND_API_KEY || "";
@@ -15,12 +15,20 @@ const MAX_FILE_SIZE = 15 * 1024 * 1024; // 15MB
 export async function POST(request: NextRequest) {
     try {
         const token = request.cookies.get("user_token")?.value;
-        if (!token || !(await hasValidUserSession(request))) {
-            return NextResponse.json(
+        const authRequired = () =>
+            NextResponse.json(
                 { error: "Please log in to analyze a document.", code: "AUTH_REQUIRED" },
                 { status: 401 }
             );
-        }
+        if (!token) return authRequired();
+
+        // Previously every upload made an extra backend call (auth/user/profile/)
+        // first. The token's expiry is now checked locally (no network call);
+        // the full session check only runs if the token can't be decoded, or
+        // below if the document service answers 401.
+        const tokenStatus = getLocalTokenStatus(token);
+        if (tokenStatus === "expired") return authRequired();
+        if (tokenStatus === "unknown" && !(await hasValidUserSession(request))) return authRequired();
 
         const backendBase = (NEXT_PUBLIC_BACKEND_API_WITHOUT_VERSION || "").replace(/^['"]+|['"]+$/g, "");
         if (!backendBase) {
@@ -62,6 +70,14 @@ export async function POST(request: NextRequest) {
             result = responseText ? JSON.parse(responseText) : null;
         } catch {
             result = null;
+        }
+
+        // A 401 from the document service doesn't necessarily mean the user's
+        // session is over (the UI deliberately treats it as a service error).
+        // Only in that case do we check the session, exactly like the old
+        // pre-check did, to decide between "log in again" and a service error.
+        if (response.status === 401 && tokenStatus === "valid" && !(await hasValidUserSession(request))) {
+            return authRequired();
         }
 
         if (!response.ok || !result) {

@@ -35,7 +35,11 @@ export async function GET() {
         }
 
         return NextResponse.json(data, {
-            headers: { "Cache-Control": "public, s-maxage=43200, stale-while-revalidate=3600" },
+            headers: {
+                // max-age: the browser reuses it for 1h without asking the server again
+                // (no Vercel request). s-maxage: Vercel's CDN keeps it for 12h.
+                "Cache-Control": "public, max-age=3600, s-maxage=43200, stale-while-revalidate=3600",
+            },
         });
     } catch (error) {
         console.error("Error fetching trending websites:", error);
