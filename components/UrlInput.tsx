@@ -333,8 +333,9 @@ export default function UrlInput({ content, initialType = "is_website" }: UrlInp
                     }
                 }}
                 className={`
-                    group flex flex-shrink-0 items-center justify-center gap-1.5 rounded-xl border px-3 py-2
-                    text-xs font-bold transition-all duration-200 cursor-pointer select-none
+                    group flex w-full min-w-0 flex-col items-center justify-center gap-1 rounded-xl border px-1.5 py-2
+                    text-[11px] @md:text-xs @2xl:flex-row @2xl:gap-1.5 @2xl:px-3
+                    font-bold transition-all duration-200 cursor-pointer select-none
                     ${isActive
                         ? 'border-violet-600 bg-gradient-to-r from-violet-600 to-indigo-600 text-white shadow-md shadow-violet-200/80 dark:border-violet-500 dark:shadow-none'
                         : 'border-gray-200 bg-white text-gray-600 shadow-sm hover:border-violet-300 hover:bg-violet-50 hover:text-violet-700 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300 dark:hover:border-violet-700 dark:hover:bg-violet-950/40'
@@ -348,7 +349,7 @@ export default function UrlInput({ content, initialType = "is_website" }: UrlInp
                 }`}>
                     {tab.icon}
                 </span>
-                <span className="whitespace-nowrap">
+                <span className="text-center leading-tight @2xl:whitespace-nowrap">
                     {tab.label}
                 </span>
             </button>
@@ -1340,10 +1341,15 @@ export default function UrlInput({ content, initialType = "is_website" }: UrlInp
                         </p>
                     </div>
 
-                    <div className="flex flex-wrap gap-1.5 sm:gap-2" role="group" aria-label="Choose what to check">
-                        {tabOptions.map((tab) => (
-                            <TabButton key={tab.label} tab={tab} />
-                        ))}
+                    {/* All four tabs always share one row. Their layout follows the
+                        card's own width (container query), not the viewport: on a
+                        narrow card the icon sits above the label so the four fit. */}
+                    <div className="@container">
+                        <div className="grid grid-cols-4 gap-1.5 sm:gap-2" role="group" aria-label="Choose what to check">
+                            {tabOptions.map((tab) => (
+                                <TabButton key={tab.label} tab={tab} />
+                            ))}
+                        </div>
                     </div>
 
                     {isUpiTab && (
