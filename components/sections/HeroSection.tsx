@@ -3,11 +3,11 @@ import {
   CheckCircle,
   ShieldCheck,
   Globe2,
-  PhoneCall,
   IndianRupee,
   FileCheck2,
   LockKeyhole,
   Smartphone,
+  MessageSquare,
 } from "lucide-react";
 import type { ComponentProps } from "react";
 import Link from "next/link";
@@ -37,7 +37,7 @@ export default function HeroSection({ hero, urlInput }: HeroSectionProps) {
       <div aria-hidden="true" className="absolute -right-24 top-24 -z-10 h-96 w-96 rounded-full bg-indigo-300/10 blur-3xl dark:bg-indigo-500/10" />
 
       <div className="mx-auto max-w-7xl">
-        <div className="grid grid-cols-1 items-center gap-10 lg:grid-cols-[minmax(0,0.92fr)_minmax(0,1.08fr)] lg:gap-14">
+        <div className="grid grid-cols-1 items-start gap-10 lg:grid-cols-[minmax(0,0.92fr)_minmax(0,1.08fr)] lg:gap-14">
           {/* Message and trust */}
           <div className="min-w-0 text-center lg:text-left">
             <div className="mb-6 inline-flex max-w-full items-center rounded-full border border-violet-200/80 bg-white/80 px-4 py-2 shadow-sm shadow-violet-100/60 backdrop-blur-md dark:border-violet-800/60 dark:bg-gray-900/70 dark:shadow-none">
@@ -119,6 +119,13 @@ export default function HeroSection({ hero, urlInput }: HeroSectionProps) {
                   <div className="absolute left-0 top-1/2 h-px w-full bg-violet-300/25" />
                 </div>
 
+                {/* Network connections. Drawn in percentage space and painted
+                    under the hub and the nodes, so both ends are clipped by the
+                    opaque cards and the spokes read as touching them exactly. */}
+                <svg className="absolute inset-0 h-full w-full text-violet-400/45" viewBox="0 0 100 100" preserveAspectRatio="none" fill="none">
+                  <path d="M50 46 L15 18.7 M50 46 L85 18.7 M50 46 L15 73.3 M50 46 L85 73.3" stroke="currentColor" strokeWidth="1.5" strokeDasharray="5 7" vectorEffect="non-scaling-stroke" />
+                </svg>
+
                 <div className="absolute left-1/2 top-[46%] flex h-24 w-24 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-[1.75rem] bg-gradient-to-br from-violet-600 via-violet-600 to-indigo-600 text-white shadow-[0_20px_50px_rgba(79,70,229,0.38)]">
                   <span className="absolute inset-0 animate-ping rounded-[1.75rem] border border-violet-400/70 [animation-duration:2.8s]" />
                   <span className="absolute -inset-3 animate-pulse rounded-[2.1rem] border border-violet-300/40" />
@@ -126,39 +133,35 @@ export default function HeroSection({ hero, urlInput }: HeroSectionProps) {
                   <ShieldCheck className="relative h-12 w-12" strokeWidth={2.15} />
                 </div>
 
-                {/* Network connections */}
-                <svg className="absolute inset-0 h-full w-full text-violet-400/45" viewBox="0 0 620 360" fill="none">
-                  <path d="M310 165 L130 88 M310 165 L493 78 M310 165 L520 235 M310 165 L116 244" stroke="currentColor" strokeWidth="1.5" strokeDasharray="5 7" />
-                  <circle cx="310" cy="165" r="4" fill="currentColor" />
-                </svg>
-
-                <div className="absolute left-[7%] top-[13%] flex items-center gap-2 rounded-2xl border border-violet-200/80 bg-white/95 p-1.5 pr-3 text-violet-700 shadow-[0_10px_25px_-12px_rgba(76,29,149,0.55)] backdrop-blur-sm dark:border-violet-800/70 dark:bg-gray-900/95 dark:text-violet-300">
+                <div className="absolute left-[7%] top-[12%] flex items-center radar-node [animation-delay:4.09s] gap-2 rounded-2xl border border-violet-200/80 bg-white/95 p-1.5 pr-3 text-violet-700 shadow-[0_10px_25px_-12px_rgba(76,29,149,0.55)] backdrop-blur-sm dark:border-violet-800/70 dark:bg-gray-900/95 dark:text-violet-300">
+                  <span className="radar-ping absolute inset-0 rounded-2xl border-2 border-violet-400/70 [animation-delay:4.09s]" />
                   <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-violet-100 dark:bg-violet-950">
                     <Globe2 className="h-[19px] w-[19px]" strokeWidth={2.15} />
                   </span>
                   <span className="hidden text-xs font-bold sm:block">Website</span>
                 </div>
-                <div className="absolute right-[7%] top-[11%] flex items-center gap-2 rounded-2xl border border-emerald-200/80 bg-white/95 p-1.5 pr-3 text-emerald-700 shadow-[0_10px_25px_-12px_rgba(5,150,105,0.5)] backdrop-blur-sm dark:border-emerald-800/70 dark:bg-gray-900/95 dark:text-emerald-300">
+                <div className="absolute right-[7%] top-[12%] flex items-center radar-node [animation-delay:0.91s] gap-2 rounded-2xl border border-emerald-200/80 bg-white/95 p-1.5 pr-3 text-emerald-700 shadow-[0_10px_25px_-12px_rgba(5,150,105,0.5)] backdrop-blur-sm dark:border-emerald-800/70 dark:bg-gray-900/95 dark:text-emerald-300">
+                  <span className="radar-ping absolute inset-0 rounded-2xl border-2 border-emerald-400/70 [animation-delay:0.91s]" />
                   <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-100 dark:bg-emerald-950">
                     <IndianRupee className="h-[19px] w-[19px]" strokeWidth={2.2} />
                   </span>
-                  <span className="hidden text-xs font-bold sm:block">UPI ID</span>
+                  <span className="hidden text-xs font-bold sm:block">Verify Payment</span>
                 </div>
-                <div className="absolute bottom-[11%] left-[6%] flex items-center gap-2 rounded-2xl border border-sky-200/80 bg-white/95 p-1.5 pr-3 text-sky-700 shadow-[0_10px_25px_-12px_rgba(2,132,199,0.5)] backdrop-blur-sm dark:border-sky-800/70 dark:bg-gray-900/95 dark:text-sky-300">
-                  <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-sky-100 dark:bg-sky-950">
-                    <PhoneCall className="h-[19px] w-[19px]" strokeWidth={2.15} />
-                  </span>
-                  <span className="hidden text-xs font-bold sm:block">Phone</span>
-                </div>
-                <div className="absolute bottom-[13%] right-[6%] flex items-center gap-2 rounded-2xl border border-amber-200/80 bg-white/95 p-1.5 pr-3 text-amber-700 shadow-[0_10px_25px_-12px_rgba(217,119,6,0.45)] backdrop-blur-sm dark:border-amber-800/70 dark:bg-gray-900/95 dark:text-amber-300">
+                <div className="absolute bottom-[20%] right-[7%] flex items-center radar-node [animation-delay:1.59s] gap-2 rounded-2xl border border-amber-200/80 bg-white/95 p-1.5 pr-3 text-amber-700 shadow-[0_10px_25px_-12px_rgba(217,119,6,0.45)] backdrop-blur-sm dark:border-amber-800/70 dark:bg-gray-900/95 dark:text-amber-300">
+                  <span className="radar-ping absolute inset-0 rounded-2xl border-2 border-amber-400/70 [animation-delay:1.59s]" />
                   <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-100 dark:bg-amber-950">
                     <FileCheck2 className="h-[19px] w-[19px]" strokeWidth={2.15} />
                   </span>
                   <span className="hidden text-xs font-bold sm:block">Document</span>
                 </div>
+                <div className="absolute bottom-[20%] left-[7%] flex items-center radar-node [animation-delay:3.41s] gap-2 rounded-2xl border border-rose-200/80 bg-white/95 p-1.5 pr-3 text-rose-700 shadow-[0_10px_25px_-12px_rgba(225,29,72,0.5)] backdrop-blur-sm dark:border-rose-800/70 dark:bg-gray-900/95 dark:text-rose-300">
+                  <span className="radar-ping absolute inset-0 rounded-2xl border-2 border-rose-400/70 [animation-delay:3.41s]" />
+                  <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-rose-100 dark:bg-rose-950">
+                    <MessageSquare className="h-[19px] w-[19px]" strokeWidth={2.15} />
+                  </span>
+                  <span className="hidden text-xs font-bold sm:block">Messages</span>
+                </div>
 
-                <div className="absolute left-[26%] top-[34%] h-2 w-2 animate-ping rounded-full bg-violet-400 [animation-duration:2.3s]" />
-                <div className="absolute right-[27%] top-[46%] h-2 w-2 animate-ping rounded-full bg-emerald-400 [animation-delay:900ms] [animation-duration:2.7s]" />
               </div>
 
               <div className="relative z-10 mt-[300px] rounded-[1.4rem] border border-white/90 bg-white/88 p-2.5 shadow-[0_18px_45px_-18px_rgba(76,29,149,0.45)] backdrop-blur-xl dark:border-gray-700/80 dark:bg-gray-950/88 sm:mt-[330px] sm:p-3">

@@ -119,6 +119,100 @@
     color: transparent;
   }
 
+  /* ── Hero radar: sweep-synced detection ──────────────────────────────
+     The conic sweep completes one turn every 5s with its leading edge at
+     12 o'clock. Each node fires as the beam crosses it, so the delays below
+     are the node's clockwise angle from top expressed as a fraction of 5s:
+       Verify Payment  65.6deg -> 0.91s
+       Document       114.4deg -> 1.59s
+       Messages       245.6deg -> 3.41s
+       Website        294.4deg -> 4.09s
+     Nodes rest dimmed, pop as the beam hits, hold, then fade back. */
+  @keyframes radar-detect {
+    0% {
+      transform: scale(1);
+      opacity: 0.55;
+    }
+
+    3% {
+      transform: scale(1.09);
+      opacity: 1;
+    }
+
+    9% {
+      transform: scale(1);
+      opacity: 1;
+    }
+
+    26% {
+      transform: scale(1);
+      opacity: 1;
+    }
+
+    42% {
+      transform: scale(1);
+      opacity: 0.55;
+    }
+
+    100% {
+      transform: scale(1);
+      opacity: 0.55;
+    }
+  }
+
+  @keyframes radar-detect-ping {
+    0% {
+      transform: scale(0.88);
+      opacity: 0;
+    }
+
+    3% {
+      opacity: 0.8;
+    }
+
+    24% {
+      transform: scale(1.55);
+      opacity: 0;
+    }
+
+    100% {
+      transform: scale(1.55);
+      opacity: 0;
+    }
+  }
+
+  /* Longhand so an arbitrary [animation-delay:…] utility can set the phase. */
+  .radar-node {
+    animation-name: radar-detect;
+    animation-duration: 5s;
+    animation-timing-function: ease-out;
+    animation-iteration-count: infinite;
+    will-change: transform, opacity;
+  }
+
+  .radar-ping {
+    animation-name: radar-detect-ping;
+    animation-duration: 5s;
+    animation-timing-function: ease-out;
+    animation-iteration-count: infinite;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+
+    .radar-node,
+    .radar-ping {
+      animation: none;
+    }
+
+    .radar-node {
+      opacity: 1;
+    }
+
+    .radar-ping {
+      opacity: 0;
+    }
+  }
+
   /* Animations for blob effect in hero - GPU accelerated */
   @keyframes blob {
     0% {

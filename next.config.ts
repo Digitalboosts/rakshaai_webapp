@@ -1,6 +1,6 @@
 import type { NextConfig } from "next";
 
-const contentSecurityPolicy = [
+const getContentSecurityPolicy = (isDev: boolean) => [
   "default-src 'self'",
   "base-uri 'self'",
   "object-src 'none'",
@@ -10,7 +10,8 @@ const contentSecurityPolicy = [
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "img-src 'self' data: blob: https:",
   "font-src 'self' data: https://fonts.gstatic.com",
-  "connect-src 'self' https: wss:",
+  // Dev backend is plain HTTP on a raw IP; allow http: only in dev so CSP doesn't block local API calls.
+  `connect-src 'self' https: wss:${isDev ? ' http:' : ''}`,
   "frame-src 'self' https:",
   "worker-src 'self' blob:",
   "manifest-src 'self'",
@@ -25,6 +26,10 @@ const nextConfig: NextConfig = {
   compiler: {
     removeConsole: process.env.NODE_ENV === "production",
   },
+  // pdfjs must be loaded natively by Node rather than bundled. Webpack rewrites
+  // its worker and environment detection, after which getDocument rejects on
+  // every file and /api/document-analyze reports valid PDFs as unreadable.
+  serverExternalPackages: ["pdfjs-dist"],
   experimental: {
     optimizePackageImports: ["lucide-react", "framer-motion", "react-icons", "recharts"],
     webpackBuildWorker: true,
@@ -217,7 +222,7 @@ const nextConfig: NextConfig = {
           },
           {
             key: 'Content-Security-Policy',
-            value: contentSecurityPolicy,
+            value: getContentSecurityPolicy(isDev),
           },
         ],
       },

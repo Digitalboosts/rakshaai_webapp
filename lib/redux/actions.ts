@@ -387,9 +387,21 @@ export const fetchScannedDataRequest = () => ({
   type: FETCH_SCANNED_DATA_REQUEST,
 });
 
-export const fetchScannedDataSuccess = (scannedData: ScannedData[], totalCount: number, cacheKey?: string) => ({
+export interface ScannedDataPagination {
+  filteredCount: number;
+  totalPages: number;
+  hasNext: boolean;
+  hasPrevious: boolean;
+}
+
+export const fetchScannedDataSuccess = (
+  scannedData: ScannedData[],
+  totalCount: number,
+  pagination: ScannedDataPagination,
+  cacheKey?: string
+) => ({
   type: FETCH_SCANNED_DATA_SUCCESS,
-  payload: { scannedData, totalCount, cacheKey },
+  payload: { scannedData, totalCount, ...pagination, cacheKey },
 });
 
 export const fetchScannedDataFailure = (error: string) => ({
@@ -783,7 +795,7 @@ export const fetchScannedData = (filter?: Partial<FilterOptions>, forceRefresh: 
     const state = getState();
     
     // Create a cache key that includes pagination parameters
-    const cacheKey = `page_${filter?.page || 1}_size_${filter?.page_size || filter?.limit || 10}`;
+    const cacheKey = `page_${filter?.page || 1}_size_${filter?.page_size || filter?.limit || 10}_from_${filter?.dateRange?.start || 'any'}_to_${filter?.dateRange?.end || 'any'}`;
     const hasValidCache = state.scannedData.scannedData.length > 0 && 
                          state.scannedData.lastCacheKey === cacheKey && 
                          isCacheValid(state.scannedData.lastUpdated, 5);
@@ -841,11 +853,24 @@ export const fetchScannedData = (filter?: Partial<FilterOptions>, forceRefresh: 
       // Handle different response formats
       const scannedData = data.results || data.scanned_data || [];
       const totalCount = data.total_data_count || data.total_count || 0;
+      const pageSize = filter?.page_size || filter?.limit || 10;
+
+      // `filtered_count` reflects the active server-side filters; fall back to the
+      // unfiltered total for responses that don't send it.
+      const filteredCount = typeof data.filtered_count === 'number' ? data.filtered_count : totalCount;
+      const totalPages = typeof data.total_pages === 'number'
+        ? data.total_pages
+        : Math.ceil(filteredCount / pageSize);
 
       // Store the cache key with the data
-      const cacheKey = `page_${filter?.page || 1}_size_${filter?.page_size || filter?.limit || 10}`;
-      
-      dispatch(fetchScannedDataSuccess(scannedData, totalCount, cacheKey));
+      const cacheKey = `page_${filter?.page || 1}_size_${filter?.page_size || filter?.limit || 10}_from_${filter?.dateRange?.start || 'any'}_to_${filter?.dateRange?.end || 'any'}`;
+
+      dispatch(fetchScannedDataSuccess(scannedData, totalCount, {
+        filteredCount,
+        totalPages,
+        hasNext: typeof data.has_next === 'boolean' ? data.has_next : (filter?.page || 1) < totalPages,
+        hasPrevious: typeof data.has_previous === 'boolean' ? data.has_previous : (filter?.page || 1) > 1,
+      }, cacheKey));
       dispatch(setCacheTimestamp('scannedData'));
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : 'Failed to fetch scanned data';

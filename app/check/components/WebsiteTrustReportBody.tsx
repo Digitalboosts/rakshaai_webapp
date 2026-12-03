@@ -1,6 +1,7 @@
 import Link from "next/link";
 import ReactMarkdown from "react-markdown";
 import ShareButton from "@/components/ShareButton";
+import CopySectionButton from "@/components/ui/CopySectionButton";
 import ReportScamButton from "@/components/ReportScamButton";
 import ReviewCTASection from "@/components/ReviewCTASection";
 import ActionButtonsClient from "@/components/ActionButtonsClient";
@@ -15,6 +16,7 @@ import RelatedScamReportsServer from "./RelatedScamReportsServer";
 import RegisteredBusinessServer from "./RegisteredBusinessServer";
 import MaliciousWebsiteCheck from "./MaliciousWebsiteCheck";
 import AnimatedScoreBar from "./AnimatedScoreBar";
+import RiskSignalsTile from "./RiskSignalsTile";
 import GoogleSafeBrowsing from "./GoogleSafeBrowsing";
 import WebsiteAge from "./WebsiteAge";
 import URLStructure from "./URLStructure";
@@ -24,9 +26,15 @@ import {
   getVerdictConfig,
   getDomainAge,
   getSSLStatus,
-  getRiskSignalCount,
+  getRiskSignalSummary,
   getScoreBreakdownItems,
+  getScoreReasons,
+  getTrustCategories,
+  getFullReportCopyText,
+  getLegitimacyCopyText,
+  getScoreExplanationCopyText,
 } from "@/lib/website-trust-report";
+import { SITE_URL } from "@/lib/site-config";
 
 export interface WebsiteTrustReportBodyProps {
   reportData: any;
@@ -71,10 +79,27 @@ export default function WebsiteTrustReportBody({
   const gaugePercent = score10 * 10;
   const sslStatus = getSSLStatus(reportData);
   const domainAgeStr = getDomainAge(reportData);
-  const riskSignals = getRiskSignalCount(reportData);
+  const riskSummary = getRiskSignalSummary(reportData);
   const breakdownItems = getScoreBreakdownItems(reportData);
+  const scoreReasons = getScoreReasons(reportData);
+  const trustCategories = getTrustCategories(reportData);
+  const hasScoreExplanation = scoreReasons.length > 0 || trustCategories.length > 0 || breakdownItems.length > 0;
   const resolvedAnalyzedUrl = analyzedUrl || reportData?.url_details?.complete_domain || domain;
   const resolvedTitle = pageTitle || `Is ${domain} Safe? Website Review, Trust Score & Scam Check | RakshaAI`;
+
+  const fullReportCopyText = getFullReportCopyText(reportData, {
+    domain,
+    verdict: verdictConfig.verdict,
+    score10,
+    percent: trustLevel?.percent ?? null,
+    shareUrl: slug ? `${SITE_URL}/check/${slug}` : undefined,
+    firstCheckedAt: createdAt,
+    lastUpdatedAt: updatedAt,
+  });
+
+  const legitimacyCopyText = getLegitimacyCopyText(reportData);
+
+  const breakdownCopyText = getScoreExplanationCopyText(reportData);
 
   return (
     <>
@@ -112,6 +137,7 @@ export default function WebsiteTrustReportBody({
                 <span className="rounded-full bg-slate-100 dark:bg-gray-800 px-3 py-1.5 text-xs font-semibold text-slate-500 dark:text-gray-400">
                   Updated {timeAgo(updatedAt)}
                 </span>
+                <CopySectionButton label="Full report" buttonText="Copy full report" text={fullReportCopyText} className="ml-auto" />
               </div>
 
               <p className="mb-3 max-w-full break-words text-sm font-semibold text-slate-500 dark:text-gray-400">
@@ -212,19 +238,14 @@ export default function WebsiteTrustReportBody({
                     </div>
                     <AnimatedScoreBar percent={percent} barColorClass={verdictConfig.barColor} />
                   </div>
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="grid grid-cols-2 items-start gap-3">
                     <div className="rounded-2xl border border-violet-100 bg-violet-50/70 p-4 dark:border-violet-900/50 dark:bg-violet-950/30">
                       <p className="text-xs font-semibold uppercase tracking-wider text-violet-500 dark:text-violet-300">Status</p>
                       <p className={`mt-2 text-lg font-black ${reportData?.is_live ? "text-emerald-600 dark:text-emerald-300" : "text-red-600 dark:text-red-300"}`}>
                         {reportData?.is_live ? "Live" : "Offline"}
                       </p>
                     </div>
-                    <div className="rounded-2xl border border-orange-100 bg-orange-50/70 p-4 dark:border-orange-900/50 dark:bg-orange-950/30">
-                      <p className="text-xs font-semibold uppercase tracking-wider text-orange-500 dark:text-orange-300">Risk Signals</p>
-                      <p className={`mt-2 text-lg font-black ${riskSignals > 0 ? "text-red-600 dark:text-red-300" : "text-emerald-600 dark:text-emerald-300"}`}>
-                        {riskSignals > 0 ? riskSignals : "None"}
-                      </p>
-                    </div>
+                    <RiskSignalsTile summary={riskSummary} />
                   </div>
                 </div>
               </div>
@@ -308,9 +329,12 @@ export default function WebsiteTrustReportBody({
           {/* Summary */}
           {reportData?.summary && (
             <div className="px-6 sm:px-10 pt-8 pb-8">
-              <h2 className="text-xl sm:text-2xl font-bold text-gray-900 dark:text-white mb-4">
-                {domain} Safety Summary
-              </h2>
+              <div className="flex items-start justify-between gap-3 mb-4">
+                <h2 className="text-xl sm:text-2xl font-bold text-gray-900 dark:text-white">
+                  {domain} Safety Summary
+                </h2>
+                <CopySectionButton label="Safety Summary" text={reportData.summary} />
+              </div>
               <div className="text-base sm:text-lg text-gray-700 dark:text-gray-300 leading-relaxed prose prose-base dark:prose-invert max-w-none">
                 <ReactMarkdown components={{ p: ({ node, ...props }) => <p className="mb-2 last:mb-0" {...props} /> }}>
                   {reportData.summary}
@@ -324,7 +348,10 @@ export default function WebsiteTrustReportBody({
             <>
               <hr className="border-gray-200 dark:border-gray-700 mx-6 sm:mx-10" />
               <div className="px-6 sm:px-10 py-8">
-                <h2 className="text-xl sm:text-2xl font-bold text-gray-900 dark:text-white mb-4">Is {domain} a Legitimate Website?</h2>
+                <div className="flex items-start justify-between gap-3 mb-4">
+                  <h2 className="text-xl sm:text-2xl font-bold text-gray-900 dark:text-white">Is {domain} a Legitimate Website?</h2>
+                  <CopySectionButton label="Legitimacy check" text={legitimacyCopyText} />
+                </div>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-4">
                   {['about', 'terms', 'contact', 'privacy'].map((page) => {
                     const url = reportData.website_legitimacy_info?.pages_found?.[page];
@@ -421,50 +448,149 @@ export default function WebsiteTrustReportBody({
           )}
 
           {/* Divider */}
-          {breakdownItems.length > 0 && <hr className="border-gray-200 dark:border-gray-700 mx-6 sm:mx-10" />}
+          {hasScoreExplanation && <hr className="border-gray-200 dark:border-gray-700 mx-6 sm:mx-10" />}
 
           {/* Why this trust score? */}
-          {breakdownItems.length > 0 && (
+          {hasScoreExplanation && (
             <div className="px-6 sm:px-10 py-8">
-              <h2 className="text-xl sm:text-2xl font-bold text-gray-900 dark:text-white mb-1">
-                Why does {domain} have this trust score?
-              </h2>
-              <p className="text-sm sm:text-base text-gray-500 dark:text-gray-400 mb-6">
-                Score breakdown based on {breakdownItems.length} signal categories
-              </p>
-              <div className="space-y-5">
-                {breakdownItems.map((item) => (
-                  <div key={item.label} className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4">
-                    <div className="w-full sm:w-48 flex-shrink-0 flex items-center justify-between sm:justify-start gap-2">
-                      <span className="text-base font-medium text-gray-700 dark:text-gray-300">{item.label}</span>
-                      <span className={`text-xs font-bold uppercase px-2.5 py-0.5 rounded-full ${
-                        item.value >= 70
-                          ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400"
-                          : item.value >= 40
-                          ? "bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400"
-                          : "bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400"
-                      }`}>
-                        {item.status}
-                      </span>
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <div className="w-full h-2 rounded-full bg-gray-100 dark:bg-gray-800 overflow-hidden mb-1">
-                        <div
-                          className={`h-full rounded-full transition-all duration-500 ${
-                            item.value >= 70
-                              ? "bg-emerald-500"
-                              : item.value >= 40
-                              ? "bg-amber-500"
-                              : "bg-red-500"
-                          }`}
-                          style={{ width: `${item.value}%` }}
-                        />
-                      </div>
-                      <p className="text-sm text-gray-500 dark:text-gray-400 truncate">{item.detail}</p>
-                    </div>
-                  </div>
-                ))}
+              <div className="flex items-start justify-between gap-3 mb-1">
+                <h2 className="text-xl sm:text-2xl font-bold text-gray-900 dark:text-white">
+                  Why does {domain} have this trust score?
+                </h2>
+                <CopySectionButton label="Trust score breakdown" text={breakdownCopyText} />
               </div>
+              <p className="text-sm sm:text-base text-gray-500 dark:text-gray-400 mb-6">
+                {domain} scored <strong className="text-gray-700 dark:text-gray-300">{score10}/10</strong>
+                {trustLevel ? ` (${trustLevel.percent}%)` : ""}
+                {scoreReasons.length > 0
+                  ? `. Here is what held it back, and how it scored in each area.`
+                  : `. Here is how it scored in each area.`}
+              </p>
+
+              {/* What held the score back  the backend's own findings */}
+              {scoreReasons.length > 0 && (
+                <div className="mb-8">
+                  <h3 className="text-sm font-bold uppercase tracking-wider text-gray-400 dark:text-gray-500 mb-3">
+                    What held this score back
+                  </h3>
+                  <ul className="space-y-3">
+                    {scoreReasons.map((reason) => (
+                      <li
+                        key={reason.id}
+                        className={`rounded-xl border-l-4 bg-gray-50 p-4 dark:bg-gray-800/50 ${
+                          reason.tone === "critical"
+                            ? "border-red-500"
+                            : reason.tone === "warning"
+                            ? "border-amber-500"
+                            : "border-slate-300 dark:border-gray-600"
+                        }`}
+                      >
+                        <p className="text-sm sm:text-base font-semibold text-gray-900 dark:text-white">{reason.title}</p>
+                        {reason.meaning && (
+                          <p className="mt-1 text-sm leading-relaxed text-gray-600 dark:text-gray-400">{reason.meaning}</p>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {/* Category scores from sectional_status */}
+              {trustCategories.length > 0 && (
+                <div className="mb-8">
+                  <h3 className="text-sm font-bold uppercase tracking-wider text-gray-400 dark:text-gray-500 mb-3">
+                    How it scored in each area
+                  </h3>
+                  <div className="space-y-4">
+                    {trustCategories.map((category) => (
+                      <div key={category.id}>
+                        <div className="flex items-baseline justify-between gap-3">
+                          <span className="text-base font-medium text-gray-700 dark:text-gray-300">{category.label}</span>
+                          <span
+                            className={`flex-shrink-0 text-sm font-bold ${
+                              !category.hasData
+                                ? "text-gray-400 dark:text-gray-500"
+                                : (category.percent ?? 0) >= 70
+                                ? "text-emerald-600 dark:text-emerald-400"
+                                : (category.percent ?? 0) >= 40
+                                ? "text-amber-600 dark:text-amber-400"
+                                : "text-red-600 dark:text-red-400"
+                            }`}
+                          >
+                            {category.hasData ? `${category.percent}%` : "No data"}
+                          </span>
+                        </div>
+                        <div className="my-1 h-2 w-full overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800">
+                          {category.hasData ? (
+                            <div
+                              className={`h-full rounded-full ${
+                                (category.percent ?? 0) >= 70
+                                  ? "bg-emerald-500"
+                                  : (category.percent ?? 0) >= 40
+                                  ? "bg-amber-500"
+                                  : "bg-red-500"
+                              }`}
+                              style={{ width: `${category.percent ?? 0}%` }}
+                            />
+                          ) : (
+                            <div className="h-full w-full bg-[repeating-linear-gradient(45deg,transparent,transparent_4px,rgba(148,163,184,0.35)_4px,rgba(148,163,184,0.35)_8px)]" />
+                          )}
+                        </div>
+                        <p className="text-sm text-gray-500 dark:text-gray-400">
+                          {category.hasData
+                            ? `${category.scoreLabel}${category.description ? `  ${category.description}` : ""}`
+                            : `We found nothing to score here${category.description ? ` (${category.description.toLowerCase()})` : ""}. This is not counted against the site.`}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                  <p className="mt-4 text-xs leading-relaxed text-gray-400 dark:text-gray-500">
+                    Areas are weighted differently and the overall score also draws on signals outside these categories, so these percentages will not average out to {trustLevel ? `${trustLevel.percent}%` : "the overall score"}.
+                  </p>
+                </div>
+              )}
+
+              {/* Individual checks  evidence, not the scoring itself */}
+              {breakdownItems.length > 0 && (
+                <div>
+                  <h3 className="text-sm font-bold uppercase tracking-wider text-gray-400 dark:text-gray-500 mb-3">
+                    Checks we ran
+                  </h3>
+                  <div className="space-y-5">
+                    {breakdownItems.map((item) => (
+                      <div key={item.label} className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4">
+                        <div className="w-full sm:w-48 flex-shrink-0 flex items-center justify-between sm:justify-start gap-2">
+                          <span className="text-base font-medium text-gray-700 dark:text-gray-300">{item.label}</span>
+                          <span className={`text-xs font-bold uppercase px-2.5 py-0.5 rounded-full ${
+                            item.value >= 70
+                              ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400"
+                              : item.value >= 40
+                              ? "bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400"
+                              : "bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400"
+                          }`}>
+                            {item.status}
+                          </span>
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <div className="w-full h-2 rounded-full bg-gray-100 dark:bg-gray-800 overflow-hidden mb-1">
+                            <div
+                              className={`h-full rounded-full transition-all duration-500 ${
+                                item.value >= 70
+                                  ? "bg-emerald-500"
+                                  : item.value >= 40
+                                  ? "bg-amber-500"
+                                  : "bg-red-500"
+                              }`}
+                              style={{ width: `${item.value}%` }}
+                            />
+                          </div>
+                          <p className="text-sm text-gray-500 dark:text-gray-400">{item.detail}</p>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           )}
 

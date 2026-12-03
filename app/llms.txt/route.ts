@@ -251,6 +251,10 @@ Regulatory Alignment:
 - ${SITE_URL}/blog/romance-scam-india  Romance scam India: 7 red flags, 5-stage playbook, how to verify anyone online
 - ${SITE_URL}/blog/upi-scam-india-2026  UPI scam India 2026: 7 tricks draining bank accounts
 - ${SITE_URL}/blog/digital-arrest-scam-india  Digital arrest scam: what to do if you get the call
+- ${SITE_URL}/blog/transnational-cyber-fraud-india  Transnational cyber fraud India: over half of India's cyber fraud is run from scam compounds in Cambodia, Myanmar and Laos, published 1 September 2026
+- ${SITE_URL}/blog/electricity-bill-scam-india  Electricity bill scam India: the fake disconnection SMS, the fake electricity department call and the WhatsApp bill update link, why Section 56 of the Electricity Act 2003 requires 15 clear days of written notice so no board can cut power tonight, registered DLT sender headers versus 10 digit numbers, official DISCOM portals and the 1930, 1909 and Chakshu reporting routes, published 4 September 2026
+- ${SITE_URL}/blog/health-insurance-fraud-india  Health insurance fraud India: the 6 mediclaim fraud formats, fake policies, fake cashless network listings, ghost claims, renewal scam calls, inflated hospital bills and port policy fraud, with the IRDAI verification and claim rejection escalation path, published 3 September 2026
+- ${SITE_URL}/blog/festive-season-scam-india  Festive season scam India: the 7 fraud formats that peak between Navratri and Diwali, fake sale sites, gifting portals, charity QR fraud, counterfeit gold, fake event passes and cashback fraud, published 2 September 2026
 - ${SITE_URL}/blog/crypto-investment-scam-india-2026  Crypto investment scam: 8 red flags of fake platforms
 - ${SITE_URL}/blog/got-scammed-online-india-what-to-do  Got scammed online: 5 steps in the next 30 minutes
 - ${SITE_URL}/blog/fake-loan-app-india-2026  Fake loan app trap: how illegal apps blackmail victims

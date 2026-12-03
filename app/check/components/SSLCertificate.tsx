@@ -2,6 +2,8 @@ import React from 'react';
 import { Shield } from 'lucide-react';
 import { InfoRow } from '@/components/InfoCard';
 import InfoTooltip from '@/components/report/InfoTooltip';
+import CopySectionButton from '@/components/ui/CopySectionButton';
+import { getSslCopyText } from '@/lib/website-trust-report';
 
 export default function SSLCertificate({ data, summary }: { data: any; summary?: string }) {
     if (!data || data.detected_type === 'upi' || data.detected_type === 'phone') return null;
@@ -13,6 +15,8 @@ export default function SSLCertificate({ data, summary }: { data: any; summary?:
     const subject = ssl.subject || {};
     const daysLeft = typeof ssl.days_left === 'number' ? ssl.days_left : null;
     const san = Array.isArray(ssl.san) ? ssl.san : [];
+
+    const copyText = getSslCopyText(data, summary);
 
     const defs = {
         status: 'Whether the certificate is valid and trusted by browsers.',
@@ -38,6 +42,7 @@ export default function SSLCertificate({ data, summary }: { data: any; summary?:
                             <p className="text-sm text-gray-600 dark:text-gray-400 font-medium">TLS &amp; certificate details</p>
                         </div>
                     </div>
+                    <CopySectionButton label="SSL Certificate" text={copyText} />
                 </div>
 
                 {summary && (

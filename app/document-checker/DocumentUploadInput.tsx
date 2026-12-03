@@ -4,9 +4,11 @@ import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { UploadCloud, FileText, X, Loader2 } from "lucide-react";
 import { useToast } from "@/components/ui/Toast";
+import { countPdfPagesInBrowser } from "@/lib/pdf/page-count.client";
+import { DOCUMENT_ACCEPTED_TYPES, DOCUMENT_MAX_FILE_SIZE, MAX_PDF_PAGES, pdfPageLimitMessage } from "@/lib/pdf/limits";
 
-const MAX_FILE_SIZE = 15 * 1024 * 1024; // 15MB
-const ACCEPTED_TYPES = ["image/jpeg", "image/png", "image/webp", "application/pdf"];
+const MAX_FILE_SIZE = DOCUMENT_MAX_FILE_SIZE;
+const ACCEPTED_TYPES = DOCUMENT_ACCEPTED_TYPES;
 
 export default function DocumentUploadInput() {
     const { addToast } = useToast();
@@ -16,9 +18,10 @@ export default function DocumentUploadInput() {
     const [file, setFile] = useState<File | null>(null);
     const [isDragging, setIsDragging] = useState(false);
     const [loading, setLoading] = useState(false);
+    const [checkingPages, setCheckingPages] = useState(false);
     const [error, setError] = useState("");
 
-    const validateAndSetFile = (selected: File | null) => {
+    const validateAndSetFile = async (selected: File | null) => {
         setError("");
         if (!selected) return;
 
@@ -30,13 +33,26 @@ export default function DocumentUploadInput() {
             setError("File is too large. Maximum size is 15MB.");
             return;
         }
+
+        // Catch an over length PDF here rather than after a 15MB upload. A null
+        // count means we could not read the file, so let the server decide.
+        if (selected.type === "application/pdf") {
+            setCheckingPages(true);
+            const pages = await countPdfPagesInBrowser(selected);
+            setCheckingPages(false);
+            if (pages !== null && pages > MAX_PDF_PAGES) {
+                setError(pdfPageLimitMessage(pages));
+                return;
+            }
+        }
+
         setFile(selected);
     };
 
     const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
         e.preventDefault();
         setIsDragging(false);
-        validateAndSetFile(e.dataTransfer.files?.[0] || null);
+        void validateAndSetFile(e.dataTransfer.files?.[0] || null);
     };
 
     const handleAnalyze = async () => {
@@ -95,8 +111,8 @@ export default function DocumentUploadInput() {
                     type="file"
                     accept={ACCEPTED_TYPES.join(",")}
                     className="hidden"
-                    disabled={loading}
-                    onChange={(e) => validateAndSetFile(e.target.files?.[0] || null)}
+                    disabled={loading || checkingPages}
+                    onChange={(e) => void validateAndSetFile(e.target.files?.[0] || null)}
                 />
 
                 {file ? (
@@ -135,12 +151,19 @@ export default function DocumentUploadInput() {
                                 Drag & drop your document, or click to browse
                             </p>
                             <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
-                                Offer letters, invoices, IDs, or receipts  JPG, PNG, WEBP or PDF, up to 15MB
+                                Offer letters, invoices, IDs, or receipts. JPG, PNG, WEBP or PDF, up to 15MB and {MAX_PDF_PAGES} pages
                             </p>
                         </div>
                     </div>
                 )}
             </div>
+
+            {checkingPages && (
+                <p className="mt-3 flex items-center justify-center gap-2 text-sm text-gray-500 dark:text-gray-400">
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    Checking the document...
+                </p>
+            )}
 
             {error && (
                 <p className="mt-3 text-sm text-red-600 dark:text-red-400 text-center">{error}</p>
@@ -149,7 +172,7 @@ export default function DocumentUploadInput() {
             <button
                 type="button"
                 onClick={handleAnalyze}
-                disabled={!file || loading}
+                disabled={!file || loading || checkingPages}
                 className="gradient-primary w-full mt-5 text-white py-3.5 rounded-xl font-semibold text-sm sm:text-base hover:shadow-lg hover:brightness-105 active:scale-[0.99] transition-all duration-150 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer flex items-center justify-center gap-2"
             >
                 {loading ? (

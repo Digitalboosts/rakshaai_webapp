@@ -1,6 +1,8 @@
 import { InfoRow } from "@/components/InfoCard";
 import InfoTooltip from "@/components/report/InfoTooltip";
 import { Server } from "lucide-react";
+import CopySectionButton from "@/components/ui/CopySectionButton";
+import { formatReportDate, getDomainCopyText, getDomainDaysAgo } from "@/lib/website-trust-report";
 
 interface DomainInformationProps {
   data: any;
@@ -11,21 +13,8 @@ interface DomainInformationProps {
 
 
 
-function formatDate(d?: string) {
-  if (!d) return 'N/A';
-  try {
-    return new Date(d).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
-  } catch {
-    return String(d);
-  }
-}
-
-function getDaysAgo(days?: number) {
-  if (!days && days !== 0) return 'N/A';
-  const yrs = Math.round((days || 0) / 365.25);
-  if (yrs > 0) return `${yrs} years ago`;
-  return `${days} days ago`;
-}
+const formatDate = formatReportDate;
+const getDaysAgo = getDomainDaysAgo;
 
 function TrustLevelBadge({ level, percentage, score, total }: { level?: string; percentage?: number; score?: number; total?: number }) {
   if (!level) return null;
@@ -58,6 +47,9 @@ export default function DomainInformation({ data, summary }: DomainInformationPr
   };
 
   const technical = data.sectional_status?.technical_trust || null;
+
+  const copyText = getDomainCopyText(data, summary);
+
   return (
     <section>
       <div className="rounded-xl p-4 sm:p-6 bg-gray-50 dark:bg-gray-800/30">
@@ -72,19 +64,20 @@ export default function DomainInformation({ data, summary }: DomainInformationPr
             </div>
           </div>
 
-          <div className="w-full sm:w-auto flex justify-start sm:justify-end">
+          <div className="w-full sm:w-auto flex flex-wrap items-center justify-start sm:justify-end gap-2">
             {technical ? (
               (() => {
                 const pct = technical.trust_percentage;
                 const pctLabel = typeof pct === 'number' ? `${pct.toFixed(1)}% Trust` : `${pct ?? '--'}% Trust`;
                 return (
-                  <div className="inline-flex items-center space-x-3">
-                    <span className="px-3 py-1 rounded-full bg-emerald-50 dark:bg-emerald-900/10 text-emerald-700 dark:text-emerald-300 font-semibold text-sm">{technical.trust_level}</span>
-                    <span className="px-3 py-1 rounded-md bg-white dark:bg-gray-800 text-sm font-medium border border-gray-100 dark:border-gray-800">{pctLabel}</span>
+                  <div className="inline-flex flex-wrap items-center gap-2">
+                    <span className="whitespace-nowrap px-3 py-1 rounded-full bg-emerald-50 dark:bg-emerald-900/10 text-emerald-700 dark:text-emerald-300 font-semibold text-sm">{technical.trust_level}</span>
+                    <span className="whitespace-nowrap px-3 py-1 rounded-md bg-white dark:bg-gray-800 text-sm font-medium border border-gray-100 dark:border-gray-800">{pctLabel}</span>
                   </div>
                 );
               })()
             ) : null}
+            <CopySectionButton label="Domain Information" text={copyText} />
           </div>
         </div>
 

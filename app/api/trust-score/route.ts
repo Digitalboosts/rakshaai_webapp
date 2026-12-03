@@ -129,17 +129,42 @@ export async function POST(request: NextRequest) {
             );
         }
 
-        const { url } = await request.json();
+        const { url, bank_account_number, bank_ifsc_code, business_name, payment_id } = await request.json();
 
-        if (!url) {
+        const trimmedUrl = typeof url === "string" ? url.trim() : "";
+        const accountNumber = typeof bank_account_number === "string" ? bank_account_number.trim() : "";
+        const ifscCode = typeof bank_ifsc_code === "string" ? bank_ifsc_code.trim() : "";
+        const businessName = typeof business_name === "string" ? business_name.trim() : "";
+        const paymentId = typeof payment_id === "string" ? payment_id.trim() : "";
+        const hasBankDetails = Boolean(accountNumber && ifscCode);
+
+        if (!trimmedUrl && !hasBankDetails) {
             return NextResponse.json({ error: "URL is required" }, { status: 400 });
+        }
+
+        // Business name is required alongside bank details, not optional. The
+        // form blocks submission without it, but a paid check must not reach
+        // the backend under-specified if the request is made directly.
+        if (hasBankDetails && !businessName) {
+            return NextResponse.json({ error: "Business name is required" }, { status: 400 });
         }
 
         // External backend API URL - Real API endpoint
         const backendApiUrl = getBackendApiUrl('calculate/trust-score/');
 
-        // Construct the full API URL with query parameters
-        const apiUrl = `${backendApiUrl}?text=${encodeURIComponent(url)}`;
+        // Construct the full API URL with query parameters. A business check
+        // sends its UPI ID (as `text`) together with bank_account_number,
+        // bank_ifsc_code and business_name, all of which are required together.
+        // Website/phone/plain-UPI checks keep sending just `text`.
+        const queryParams = new URLSearchParams();
+        if (trimmedUrl) queryParams.set('text', trimmedUrl);
+        if (hasBankDetails) {
+            queryParams.set('bank_account_number', accountNumber);
+            queryParams.set('bank_ifsc_code', ifscCode);
+        }
+        if (businessName) queryParams.set('business_name', businessName);
+        if (paymentId) queryParams.set('payment_id', paymentId);
+        const apiUrl = `${backendApiUrl}?${queryParams.toString()}`;
 
         // Forward request to external backend API
         // The HttpOnly cookie is read only on this server route. The browser
@@ -170,7 +195,7 @@ export async function POST(request: NextRequest) {
 
         if (result?.data?.malicious_website_response === false) {
             const slug = result.slug;
-            void triggerMaliciousWebsiteCheck(slug || url, token);
+            void triggerMaliciousWebsiteCheck(slug || trimmedUrl || accountNumber, token);
         }
 
         // Preserve the backend status so the client can distinguish expected
