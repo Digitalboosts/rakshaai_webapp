@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { hasValidUserSession } from "@/lib/auth/validate-user-session";
+import { getLocalTokenStatus, hasValidUserSession } from "@/lib/auth/validate-user-session";
 
 const NEXT_PUBLIC_BACKEND_API_URL = process.env.NEXT_PUBLIC_BACKEND_API_URL;
 
@@ -19,12 +19,21 @@ function getBackendApiUrl(path: string) {
 export async function GET(request: NextRequest) {
     try {
         const token = request.cookies.get('user_token')?.value;
-        if (!(await hasValidUserSession(request)) || !token) {
-            return NextResponse.json(
+        const authRequired = () =>
+            NextResponse.json(
                 { error: "Please log in to run a scam check.", code: "AUTH_REQUIRED" },
                 { status: 401 }
             );
-        }
+        if (!token) return authRequired();
+
+        // Same as /api/trust-score: the token's expiry is checked locally instead
+        // of an extra backend call (auth/user/profile/) on every check. The
+        // backend still verifies the token on notification/check-scam/ and a
+        // 401 from it is turned into AUTH_REQUIRED below. Only a token that
+        // can't be decoded falls back to the network check.
+        const tokenStatus = getLocalTokenStatus(token);
+        if (tokenStatus === 'expired') return authRequired();
+        if (tokenStatus === 'unknown' && !(await hasValidUserSession(request))) return authRequired();
 
         const phoneNumberParam = request.nextUrl.searchParams.get("phone_number");
         const message = request.nextUrl.searchParams.get("message") ?? "";
@@ -55,6 +64,10 @@ export async function GET(request: NextRequest) {
             },
             cache: 'no-store',
         });
+
+        // Backend rejected the token (e.g. revoked/invalid signature): same
+        // response the old pre-check gave, so the client redirects to login.
+        if (response.status === 401) return authRequired();
 
         const result = await response.json();
 

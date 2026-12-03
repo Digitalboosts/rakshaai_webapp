@@ -10,12 +10,7 @@ import {
     LogOut,
     UserRound,
 } from "lucide-react";
-
-type UserProfile = {
-    full_name?: string;
-    name?: string;
-    email?: string;
-};
+import { clearUserProfileCache, fetchUserProfile, type CachedUserProfile } from "@/lib/auth/profile-client";
 
 const navigation = [
     { label: "Check History", href: "/history", icon: History },
@@ -24,14 +19,13 @@ const navigation = [
 
 export function UserDashboardNavigation({ currentPage }: { currentPage: "payments" | "history" }) {
     const router = useRouter();
-    const [profile, setProfile] = useState<UserProfile | null>(null);
+    const [profile, setProfile] = useState<CachedUserProfile | null>(null);
 
+    // Shared cache with the Navbar (lib/auth/profile-client) so opening
+    // /history or /payments doesn't call the backend profile API again.
     useEffect(() => {
         let active = true;
-        fetch("/api/user-auth/profile", { cache: "no-store" })
-            .then(async (response) => response.ok ? response.json() : null)
-            .then((data) => { if (active) setProfile(data?.profile ?? null); })
-            .catch(() => undefined);
+        fetchUserProfile().then((data) => { if (active) setProfile(data); });
         return () => { active = false; };
     }, []);
 
@@ -39,6 +33,7 @@ export function UserDashboardNavigation({ currentPage }: { currentPage: "payment
 
     const logout = async () => {
         await fetch("/api/user-auth/logout", { method: "POST" }).catch(() => undefined);
+        clearUserProfileCache();
         router.replace("/login");
     };
 

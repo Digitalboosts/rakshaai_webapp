@@ -98,7 +98,7 @@ export async function POST(request: NextRequest) {
             body: forwardData,
             cache: "no-store",
         });
-        console.log("response:",response)
+
         const responseText = await response.text();
         let result: unknown;
         try {
