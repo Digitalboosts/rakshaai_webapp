@@ -13,6 +13,8 @@ import {
   FileText,
   ShieldCheck,
 } from "lucide-react";
+import CopySectionButton from "@/components/ui/CopySectionButton";
+import { getActionItemsCopyText } from "@/lib/website-trust-report";
 
 interface ActionItemsProps {
   action_items?: {
@@ -91,6 +93,8 @@ const ActionItemsServer = ({ action_items }: ActionItemsProps) => {
 
   const colors = getRiskColor(action_items.risk_level || "");
 
+  const copyText = getActionItemsCopyText(action_items);
+
   return (
     <div>
       <div className={`bg-gradient-to-br ${colors.bg} rounded-xl p-4 sm:p-6`}>
@@ -104,8 +108,11 @@ const ActionItemsServer = ({ action_items }: ActionItemsProps) => {
               <h2 className="text-base sm:text-lg font-bold text-gray-900 dark:text-white">Safety Recommendations</h2>
             </div>
           </div>
-          <div className={`px-3 py-1.5 rounded-lg ${colors.badge} font-semibold text-xs uppercase tracking-wide self-end sm:self-auto`}>
-            {action_items.risk_level} Risk
+          <div className="flex items-center gap-2 self-end sm:self-auto">
+            <div className={`px-3 py-1.5 rounded-lg ${colors.badge} font-semibold text-xs uppercase tracking-wide`}>
+              {action_items.risk_level} Risk
+            </div>
+            <CopySectionButton label="Safety Recommendations" text={copyText} />
           </div>
         </div>
 

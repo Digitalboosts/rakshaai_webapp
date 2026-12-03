@@ -1,10 +1,27 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getLocalTokenStatus, hasValidUserSession } from "@/lib/auth/validate-user-session";
+import { countPdfPages } from "@/lib/pdf/page-count.server";
+import { DOCUMENT_MAX_FILE_SIZE, MAX_PDF_PAGES, pdfPageLimitMessage, PDF_UNREADABLE_MESSAGE } from "@/lib/pdf/limits";
 
 const NEXT_PUBLIC_BACKEND_API_WITHOUT_VERSION = process.env.NEXT_PUBLIC_BACKEND_API_WITHOUT_VERSION;
 const API_KEY = process.env.TRUSTFINDER_API_KEY || process.env.BACKEND_API_KEY || "";
 
-const MAX_FILE_SIZE = 15 * 1024 * 1024; // 15MB
+/**
+ * Pulls a user-safe message out of a backend error body. The vision service
+ * returns actionable 4xx messages ("Documents with more than 10 pages are not
+ * supported"), and replacing those with a generic string is what made this
+ * endpoint look broken to users. 5xx bodies are not forwarded, since those
+ * describe our infrastructure rather than the user's file.
+ */
+function backendErrorMessage(result: unknown): string | null {
+    if (!result || typeof result !== "object") return null;
+    const body = result as Record<string, unknown>;
+    for (const key of ["error", "message", "detail"]) {
+        const value = body[key];
+        if (typeof value === "string" && value.trim() && value.length <= 300) return value.trim();
+    }
+    return null;
+}
 
 /**
  * Next.js API Route - Document Vision Analysis Proxy
@@ -42,8 +59,26 @@ export async function POST(request: NextRequest) {
             return NextResponse.json({ error: "Please attach a document to analyze" }, { status: 400 });
         }
 
-        if (document.size > MAX_FILE_SIZE) {
+        if (document.size > DOCUMENT_MAX_FILE_SIZE) {
             return NextResponse.json({ error: "File is too large. Maximum size is 15MB." }, { status: 400 });
+        }
+
+        // Authoritative page limit check. The browser runs the same count before
+        // uploading, but that is a convenience and can be skipped or bypassed.
+        // An "unavailable" result means our counter failed rather than the file
+        // being bad, so the upload goes through and the backend still enforces
+        // its own page limit.
+        if (document.type === "application/pdf") {
+            const count = await countPdfPages(await document.arrayBuffer());
+            if (count.status === "unreadable") {
+                return NextResponse.json({ error: PDF_UNREADABLE_MESSAGE, code: "PDF_UNREADABLE" }, { status: 400 });
+            }
+            if (count.status === "ok" && count.pages > MAX_PDF_PAGES) {
+                return NextResponse.json(
+                    { error: pdfPageLimitMessage(count.pages), code: "PDF_TOO_MANY_PAGES", pages: count.pages, maxPages: MAX_PDF_PAGES },
+                    { status: 400 }
+                );
+            }
         }
 
         const forwardData = new FormData();
@@ -82,9 +117,11 @@ export async function POST(request: NextRequest) {
 
         if (!response.ok || !result) {
             console.error("Document analysis failed:", { status: response.status, body: responseText });
+            const status = response.status || 500;
+            const passthrough = status >= 400 && status < 500 ? backendErrorMessage(result) : null;
             return NextResponse.json(
-                { error: "We're having trouble analyzing this document right now. Please try again in a moment." },
-                { status: response.status || 500 }
+                { error: passthrough || "We're having trouble analyzing this document right now. Please try again in a moment." },
+                { status }
             );
         }
 

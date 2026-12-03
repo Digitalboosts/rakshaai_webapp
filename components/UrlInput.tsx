@@ -3,14 +3,108 @@
 import React, { useEffect, useState, useRef } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
-import { Search, Shield, CheckCircle, Globe2, Lock, Zap, Brain, Database, Wifi, FileCheck2, Paperclip, X, PhoneCall, IndianRupee } from "lucide-react";
+import { Search, Shield, CheckCircle, Globe2, Lock, Zap, Brain, Database, Wifi, FileCheck2, Paperclip, X, PhoneCall, IndianRupee, UploadCloud, ScanText, Landmark, Building2, Hash, AlertTriangle, MessageSquare, Smartphone } from "lucide-react";
 import { motion, AnimatePresence } from "@/components/ui/NoMotion";
 import { getUserId } from "@/lib/userId";
 import { clearUserProfileCache } from "@/lib/auth/profile-client";
 import { useToast } from "./ui/Toast";
+import { countPdfPagesInBrowser } from "@/lib/pdf/page-count.client";
+import {
+    DOCUMENT_ACCEPTED_TYPES,
+    DOCUMENT_MAX_FILE_SIZE,
+    MAX_PDF_PAGES,
+    pdfPageLimitMessage,
+} from "@/lib/pdf/limits";
 
-const DOCUMENT_MAX_FILE_SIZE = 15 * 1024 * 1024; // 15MB
-const DOCUMENT_ACCEPTED_TYPES = ["image/jpeg", "image/png", "image/webp", "application/pdf"];
+/** Anchor on the checker card so hash deep links can scroll it into view. */
+const CHECKER_ANCHOR_ID = "rakshaai-checker";
+
+/** URL hash values that preselect a checker tab, e.g. `/#message`. */
+const HASH_TAB_MAP: Record<string, string> = {
+    website: "is_website",
+    url: "is_website",
+    phone: "is_phone",
+    "phone-number": "is_phone",
+    upi: "is_upi",
+    payment: "is_upi",
+    "verify-payment": "is_upi",
+    document: "is_document",
+    message: "is_message",
+    messages: "is_message",
+};
+
+/**
+ * Every analysis list is six steps long so the overlay timing and progress bar
+ * stay identical across tools; only the labels and icons change. Tones are
+ * positional, which keeps the colour rhythm the same whichever tool is running.
+ */
+const STEP_TONES = [
+    { color: "text-blue-500", bg: "bg-blue-50 dark:bg-blue-950/40", border: "border-blue-200 dark:border-blue-800" },
+    { color: "text-emerald-500", bg: "bg-emerald-50 dark:bg-emerald-950/40", border: "border-emerald-200 dark:border-emerald-800" },
+    { color: "text-purple-500", bg: "bg-purple-50 dark:bg-purple-950/40", border: "border-purple-200 dark:border-purple-800" },
+    { color: "text-orange-500", bg: "bg-orange-50 dark:bg-orange-950/40", border: "border-orange-200 dark:border-orange-800" },
+    { color: "text-pink-500", bg: "bg-pink-50 dark:bg-pink-950/40", border: "border-pink-200 dark:border-pink-800" },
+    { color: "text-indigo-500", bg: "bg-indigo-50 dark:bg-indigo-950/40", border: "border-indigo-200 dark:border-indigo-800" },
+];
+
+type StepSeed = [icon: React.ElementType, label: string];
+
+const buildSteps = (seeds: StepSeed[]) =>
+    seeds.map(([icon, label], id) => ({ id, icon, label, ...STEP_TONES[id] }));
+
+const analysisSteps = buildSteps([
+    [Globe2, "Resolving domain & DNS records"],
+    [Lock, "Verifying SSL certificate"],
+    [Database, "Cross-referencing scam database"],
+    [Wifi, "Scanning network reputation"],
+    [Brain, "Running AI trust analysis"],
+    [Zap, "Generating safety report"],
+]);
+
+const documentAnalysisSteps = buildSteps([
+    [UploadCloud, "Uploading document securely"],
+    [ScanText, "Extracting text with OCR"],
+    [Database, "Cross-referencing scam patterns"],
+    [FileCheck2, "Verifying document authenticity"],
+    [Brain, "Running AI trust analysis"],
+    [Zap, "Generating safety report"],
+]);
+
+const messageAnalysisSteps = buildSteps([
+    [ScanText, "Parsing message content"],
+    [PhoneCall, "Checking sender number"],
+    [Database, "Cross-referencing scam patterns"],
+    [AlertTriangle, "Detecting phishing signals"],
+    [Brain, "Running AI trust analysis"],
+    [Zap, "Generating safety report"],
+]);
+
+const bankAccountAnalysisSteps = buildSteps([
+    [Hash, "Validating account number & IFSC"],
+    [Landmark, "Locating the bank and branch"],
+    [Building2, "Confirming the registered account name"],
+    [Database, "Cross-referencing scam database"],
+    [Brain, "Running AI trust analysis"],
+    [Zap, "Generating verification report"],
+]);
+
+const upiAnalysisSteps = buildSteps([
+    [IndianRupee, "Validating UPI ID format"],
+    [Building2, "Identifying the payment handle provider"],
+    [Database, "Cross-referencing scam database"],
+    [AlertTriangle, "Checking community fraud reports"],
+    [Brain, "Running AI trust analysis"],
+    [Zap, "Generating safety report"],
+]);
+
+const phoneAnalysisSteps = buildSteps([
+    [PhoneCall, "Validating number format & operator"],
+    [Smartphone, "Checking telecom circle and line type"],
+    [Database, "Cross-referencing scam database"],
+    [AlertTriangle, "Checking community fraud reports"],
+    [Brain, "Running AI trust analysis"],
+    [Zap, "Generating safety report"],
+]);
 
 class TrustScoreRequestError extends Error {
     code?: string;
@@ -22,8 +116,42 @@ class TrustScoreRequestError extends Error {
     }
 }
 
+class PaymentCancelledError extends Error {
+    constructor() {
+        super("Payment was cancelled.");
+        this.name = "PaymentCancelledError";
+    }
+}
+
+type VerificationPricing = {
+    base_amount: number;
+    gst_percentage: number;
+    gst_amount: number;
+    total_amount: number;
+    amount_paise: number;
+    currency: string;
+    product_name: string;
+    description: string;
+    per_check: boolean;
+};
+
+type RazorpayPaymentResponse = {
+    razorpay_order_id: string;
+    razorpay_payment_id: string;
+    razorpay_signature: string;
+};
+
+type RazorpayCheckout = {
+    open: () => void;
+    on: (event: string, handler: (response: { error?: { description?: string } }) => void) => void;
+};
+
+type RazorpayWindow = Window & {
+    Razorpay?: new (options: Record<string, unknown>) => RazorpayCheckout;
+};
+
 interface UrlInputProps {
-    initialType?: "is_website" | "is_phone" | "is_upi" | "is_document";
+    initialType?: "is_website" | "is_phone" | "is_upi" | "is_document" | "is_message";
     content?: {
         placeholder: string;
         buttonText: string;
@@ -74,10 +202,35 @@ export default function UrlInput({ content, initialType = "is_website" }: UrlInp
     const [suggestionLoading, setSuggestionLoading] = useState(false);
     const [inputType, setInputType] = useState<string>(initialType);
     const [selectedFile, setSelectedFile] = useState<File | null>(null);
+    const [checkingPages, setCheckingPages] = useState(false);
+    const [bankAccountNumber, setBankAccountNumber] = useState("");
+    const [bankIfscCode, setBankIfscCode] = useState("");
+    const [businessName, setBusinessName] = useState("");
+    const [upiVerifyMode, setUpiVerifyMode] = useState<"upi" | "bank_account">("upi");
+    const [messageText, setMessageText] = useState("");
+    const [messagePhoneNumber, setMessagePhoneNumber] = useState("");
+    const [messagePlatform, setMessagePlatform] = useState("sms");
+    const [pricing, setPricing] = useState<VerificationPricing | null>(null);
+    const [checksRemaining, setChecksRemaining] = useState(0);
+    const [pricingLoading, setPricingLoading] = useState(false);
+    const [paymentProcessing, setPaymentProcessing] = useState(false);
     const fileInputRef = useRef<HTMLInputElement>(null);
     const textInputRef = useRef<HTMLInputElement>(null);
+    const messageTextRef = useRef<HTMLTextAreaElement>(null);
 
-    const handleFileSelect = (selected: File | null) => {
+    const resetBankAccountFields = () => {
+        setBankAccountNumber("");
+        setBankIfscCode("");
+        setBusinessName("");
+    };
+
+    const resetMessageFields = () => {
+        setMessageText("");
+        setMessagePhoneNumber("");
+        setMessagePlatform("sms");
+    };
+
+    const handleFileSelect = async (selected: File | null) => {
         setError("");
         if (!selected) return;
         if (!DOCUMENT_ACCEPTED_TYPES.includes(selected.type)) {
@@ -88,6 +241,19 @@ export default function UrlInput({ content, initialType = "is_website" }: UrlInp
             setError("File is too large. Maximum size is 15MB.");
             return;
         }
+
+        // Catch an over length PDF before the upload. A null count means the
+        // file could not be read here, so /api/document-analyze decides.
+        if (selected.type === "application/pdf") {
+            setCheckingPages(true);
+            const pages = await countPdfPagesInBrowser(selected);
+            setCheckingPages(false);
+            if (pages !== null && pages > MAX_PDF_PAGES) {
+                setError(pdfPageLimitMessage(pages));
+                return;
+            }
+        }
+
         setSelectedFile(selected);
     };
     // Regex-based input type detection
@@ -123,12 +289,7 @@ export default function UrlInput({ content, initialType = "is_website" }: UrlInp
             icon: <Globe2 className="h-[18px] w-[18px] transition-colors duration-200" strokeWidth={2.15} />
         },
         {
-            label: "Phone",
-            type: "is_phone",
-            icon: <PhoneCall className="h-[18px] w-[18px] transition-colors duration-200" strokeWidth={2.15} />
-        },
-        {
-            label: "UPI",
+            label: "Verify Payment",
             type: "is_upi",
             icon: <IndianRupee className="h-[18px] w-[18px] transition-colors duration-200" strokeWidth={2.2} />
         },
@@ -136,6 +297,11 @@ export default function UrlInput({ content, initialType = "is_website" }: UrlInp
             label: "Document",
             type: "is_document",
             icon: <FileCheck2 className="h-[18px] w-[18px] transition-colors duration-200" strokeWidth={2.15} />
+        },
+        {
+            label: "Messages",
+            type: "is_message",
+            icon: <MessageSquare className="h-[18px] w-[18px] transition-colors duration-200" strokeWidth={2.15} />
         },
     ];
 
@@ -149,15 +315,27 @@ export default function UrlInput({ content, initialType = "is_website" }: UrlInp
                 onClick={() => {
                     setInputType(tab.type);
                     setError("");
+                    setSuggestions([]);
                     if (tab.type !== "is_document") {
                         setSelectedFile(null);
                         if (fileInputRef.current) fileInputRef.current.value = "";
+                    }
+                    if (tab.type !== "is_upi") {
+                        resetBankAccountFields();
+                    }
+                    if (tab.type !== "is_message") {
+                        resetMessageFields();
+                    }
+                    if (tab.type === "is_message") {
+                        requestAnimationFrame(() => messageTextRef.current?.focus());
+                    } else if (tab.type !== "is_document") {
                         requestAnimationFrame(() => textInputRef.current?.focus());
                     }
                 }}
                 className={`
-                    group flex min-w-0 items-center justify-center gap-1.5 rounded-xl border px-2 py-2
-                    text-xs font-bold transition-all duration-200 cursor-pointer select-none sm:px-3
+                    group flex w-full min-w-0 flex-col items-center justify-center gap-1 rounded-xl border px-1.5 py-2
+                    text-[11px] @md:text-xs @2xl:flex-row @2xl:gap-1.5 @2xl:px-3
+                    font-bold transition-all duration-200 cursor-pointer select-none
                     ${isActive
                         ? 'border-violet-600 bg-gradient-to-r from-violet-600 to-indigo-600 text-white shadow-md shadow-violet-200/80 dark:border-violet-500 dark:shadow-none'
                         : 'border-gray-200 bg-white text-gray-600 shadow-sm hover:border-violet-300 hover:bg-violet-50 hover:text-violet-700 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300 dark:hover:border-violet-700 dark:hover:bg-violet-950/40'
@@ -171,7 +349,7 @@ export default function UrlInput({ content, initialType = "is_website" }: UrlInp
                 }`}>
                     {tab.icon}
                 </span>
-                <span className="truncate">
+                <span className="text-center leading-tight @2xl:whitespace-nowrap">
                     {tab.label}
                 </span>
             </button>
@@ -197,11 +375,44 @@ export default function UrlInput({ content, initialType = "is_website" }: UrlInp
         is_document: {
             label: "Document",
             placeholder: "Choose a document to upload",
-            hint: "JPG, PNG, WEBP or PDF · Maximum 15 MB",
+            hint: `JPG, PNG, WEBP or PDF · Maximum 15 MB · PDFs up to ${MAX_PDF_PAGES} pages`,
+        },
+        is_message: {
+            label: "Message",
+            placeholder: "Paste the suspicious message text",
+            hint: "We check the message, sender number, and platform for scam signals",
         },
     };
 
     const activeMode = modeCopy[inputType] || modeCopy.is_website;
+    const isUpiTab = inputType === "is_upi";
+    const isBankAccountMode = isUpiTab && upiVerifyMode === "bank_account";
+    const isMessageTab = inputType === "is_message";
+    const isBusy = loading || paymentProcessing;
+    const formattedVerificationPrice = pricing
+        ? new Intl.NumberFormat("en-IN", {
+            style: "currency",
+            currency: pricing.currency || "INR",
+            minimumFractionDigits: pricing.total_amount % 1 === 0 ? 0 : 2,
+        }).format(pricing.total_amount)
+        : null;
+    const verificationButtonText = paymentProcessing
+        ? "Opening secure payment..."
+        : checksRemaining > 0
+            ? "Use Paid Check"
+            : formattedVerificationPrice
+                ? `Pay ${formattedVerificationPrice} & Check`
+                : "Continue to Payment";
+    const activeLabel = isBankAccountMode
+        ? "Bank account details"
+        : isMessageTab
+            ? "Message, sender & platform"
+            : activeMode.label;
+    const activeHint = isBankAccountMode
+        ? "UPI ID, account number, IFSC and business name are all required"
+        : isMessageTab
+            ? "Paste the message text; sender number is optional"
+            : activeMode.hint;
     const activeInputIcon = inputType === "is_phone"
         ? <PhoneCall className="h-[18px] w-[18px]" strokeWidth={2.15} />
         : inputType === "is_upi"
@@ -222,6 +433,35 @@ export default function UrlInput({ content, initialType = "is_website" }: UrlInp
         localStorage.removeItem("trust-score-result");
     }, []);
 
+    /**
+     * Deep links like `/#message` (or `/#verify-payment`) open the checker on the
+     * matching tab, so pages that send people back here can land them on the right
+     * tool instead of the default website check.
+     */
+    useEffect(() => {
+        const applyHash = () => {
+            const key = window.location.hash.replace("#", "").toLowerCase();
+            if (!key) return;
+            const type = HASH_TAB_MAP[key];
+            if (!type) return;
+            setInputType(type);
+            setError("");
+            setSuggestions([]);
+            requestAnimationFrame(() => {
+                document.getElementById(CHECKER_ANCHOR_ID)?.scrollIntoView({ behavior: "smooth", block: "center" });
+                if (type === "is_message") {
+                    messageTextRef.current?.focus();
+                } else if (type !== "is_document") {
+                    textInputRef.current?.focus();
+                }
+            });
+        };
+
+        applyHash();
+        window.addEventListener("hashchange", applyHash);
+        return () => window.removeEventListener("hashchange", applyHash);
+    }, []);
+
     // API call helper with proper error handling
     const redirectToLogin = () => {
         clearUserProfileCache();
@@ -229,7 +469,7 @@ export default function UrlInput({ content, initialType = "is_website" }: UrlInp
         router.push(`/login?next=${encodeURIComponent(next)}`);
     };
 
-    const performApiCall = async (urlToCheck: string, inputType: string | null) => {
+    const performApiCall = async (urlToCheck: string, inputType: string | null, paymentId?: string) => {
         const userId = getUserId();
 
         // Build inputType object: { is_website: true } or { is_upi: true } or { is_phone: true }
@@ -240,6 +480,7 @@ export default function UrlInput({ content, initialType = "is_website" }: UrlInp
             body: JSON.stringify({
                 url: urlToCheck,
                 ...inputTypeObj,
+                ...(paymentId ? { payment_id: paymentId } : {}),
                 userId
             }),
         });
@@ -268,6 +509,167 @@ export default function UrlInput({ content, initialType = "is_website" }: UrlInp
         }
 
         return result;
+    };
+
+    const fetchVerificationPricing = async (redirectOnAuth = false) => {
+        setPricingLoading(true);
+        try {
+            const response = await fetch("/api/user-payment/pricing", { cache: "no-store" });
+            const result = await response.json().catch(() => ({}));
+
+            if (response.status === 401 || result?.code === "AUTH_REQUIRED") {
+                if (redirectOnAuth) redirectToLogin();
+                throw new TrustScoreRequestError("Please log in to continue.", "AUTH_REQUIRED");
+            }
+            if (
+                !response.ok
+                || !result?.pricing
+                || !Number.isFinite(result.pricing.total_amount)
+                || typeof result.pricing.currency !== "string"
+            ) {
+                throw new Error(result?.error || "Unable to load verification pricing.");
+            }
+
+            setPricing(result.pricing);
+            setChecksRemaining(typeof result.checks_remaining === "number" ? result.checks_remaining : 0);
+            return result as { pricing: VerificationPricing; checks_remaining?: number };
+        } finally {
+            setPricingLoading(false);
+        }
+    };
+
+    useEffect(() => {
+        if (!isBankAccountMode) return;
+        void fetchVerificationPricing().catch(() => {
+            // A useful error is shown if the user submits; tab selection itself
+            // should stay quiet for logged-out users and transient API failures.
+        });
+        // Re-fetch whenever the paid tool is selected so the displayed price and
+        // unused-check count cannot become stale after a payment.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [isBankAccountMode]);
+
+    const loadRazorpayCheckout = () => new Promise<boolean>((resolve) => {
+        const razorpayWindow = window as RazorpayWindow;
+        if (razorpayWindow.Razorpay) {
+            resolve(true);
+            return;
+        }
+
+        const existingScript = document.querySelector<HTMLScriptElement>('script[src="https://checkout.razorpay.com/v1/checkout.js"]');
+        if (existingScript) {
+            existingScript.addEventListener("load", () => resolve(true), { once: true });
+            existingScript.addEventListener("error", () => resolve(false), { once: true });
+            return;
+        }
+
+        const script = document.createElement("script");
+        script.src = "https://checkout.razorpay.com/v1/checkout.js";
+        script.async = true;
+        script.onload = () => resolve(true);
+        script.onerror = () => resolve(false);
+        document.body.appendChild(script);
+    });
+
+    const ensurePaymentForVerification = async (): Promise<string | undefined> => {
+        setPaymentProcessing(true);
+
+        try {
+            // Always refresh first: the backend is the source of truth for both
+            // the payable amount and any already-purchased unused check.
+            const latestPricing = await fetchVerificationPricing(true);
+            if ((latestPricing.checks_remaining ?? 0) > 0) {
+                return sessionStorage.getItem("verification-payment-id") || undefined;
+            }
+
+            const orderResponse = await fetch("/api/user-payment/order", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ notes: { source: "web" } }),
+            });
+            const order = await orderResponse.json().catch(() => ({}));
+
+            if (orderResponse.status === 401 || order?.code === "AUTH_REQUIRED") {
+                redirectToLogin();
+                throw new TrustScoreRequestError("Please log in to continue.", "AUTH_REQUIRED");
+            }
+            if (!orderResponse.ok) {
+                throw new Error(order?.error || order?.message || "Unable to create a payment order.");
+            }
+            if (!order?.razorpay_key_id || !order?.order_id) {
+                throw new Error("The payment service returned an incomplete order. Please try again.");
+            }
+
+            const checkoutLoaded = await loadRazorpayCheckout();
+            const Razorpay = (window as RazorpayWindow).Razorpay;
+            if (!checkoutLoaded || !Razorpay) {
+                throw new Error("Unable to load Razorpay Checkout. Check your connection and try again.");
+            }
+
+            return await new Promise<string>((resolve, reject) => {
+                let settled = false;
+                const finish = (callback: () => void) => {
+                    if (settled) return;
+                    settled = true;
+                    callback();
+                };
+
+                const checkout = new Razorpay({
+                    key: order.razorpay_key_id,
+                    order_id: order.order_id,
+                    amount: order.amount_paise,
+                    currency: order.currency || latestPricing.pricing.currency,
+                    name: "RakshaAI",
+                    description: order.description || latestPricing.pricing.description,
+                    image: "/rakshaai-logo.svg",
+                    prefill: order.prefill || {},
+                    notes: order.notes || { source: "web" },
+                    theme: { color: "#6D28D9" },
+                    modal: {
+                        ondismiss: () => finish(() => reject(new PaymentCancelledError())),
+                    },
+                    handler: async (paymentResponse: RazorpayPaymentResponse) => {
+                        try {
+                            const verifyResponse = await fetch("/api/user-payment/verify", {
+                                method: "POST",
+                                headers: { "Content-Type": "application/json" },
+                                body: JSON.stringify(paymentResponse),
+                            });
+                            const verification = await verifyResponse.json().catch(() => ({}));
+
+                            if (!verifyResponse.ok || verification?.success === false) {
+                                throw new Error(
+                                    verification?.error
+                                    || verification?.message
+                                    || `Payment received but verification is pending. Keep payment ID ${paymentResponse.razorpay_payment_id} and contact support.`,
+                                );
+                            }
+
+                            setChecksRemaining(
+                                typeof verification?.checks_remaining === "number"
+                                    ? verification.checks_remaining
+                                    : 1,
+                            );
+                            sessionStorage.setItem(
+                                "verification-payment-id",
+                                verification?.payment_id || paymentResponse.razorpay_payment_id,
+                            );
+                            addToast("success", "Payment verified. Starting your verification check.");
+                            finish(() => resolve(verification?.payment_id || paymentResponse.razorpay_payment_id));
+                        } catch (verificationError) {
+                            finish(() => reject(verificationError));
+                        }
+                    },
+                });
+
+                checkout.on("payment.failed", (response) => {
+                    finish(() => reject(new Error(response.error?.description || "Payment failed. Please try again.")));
+                });
+                checkout.open();
+            });
+        } finally {
+            setPaymentProcessing(false);
+        }
     };
 
     const handleDocumentSubmit = async () => {
@@ -314,12 +716,196 @@ export default function UrlInput({ content, initialType = "is_website" }: UrlInp
         }
     };
 
+    const handleBankAccountSubmit = async () => {
+        setError("");
+        setSuggestions([]);
+        setShowNoSuggestions(false);
+        setSafeSignal(null);
+
+        const trimmedUpiId = url.trim();
+        const trimmedAccount = bankAccountNumber.trim();
+        const trimmedIfsc = bankIfscCode.trim().toUpperCase();
+        const trimmedBusinessName = businessName.trim();
+
+        if (!trimmedUpiId) {
+            setError("Please enter a UPI ID");
+            return;
+        }
+        if (!/^[\w.-]+@[\w.-]+$/i.test(trimmedUpiId)) {
+            setError("Please enter a valid UPI ID");
+            return;
+        }
+        if (!trimmedAccount) {
+            setError("Please enter the bank account number");
+            return;
+        }
+        if (trimmedIfsc.length !== 11) {
+            setError("Please enter a valid 11-character IFSC code");
+            return;
+        }
+        if (!trimmedBusinessName) {
+            setError("Please enter the business name");
+            return;
+        }
+
+        try {
+            const paymentId = await ensurePaymentForVerification();
+            setLoading(true);
+            const userId = getUserId();
+            const response = await fetch("/api/trust-score", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    url: trimmedUpiId,
+                    is_upi: true,
+                    bank_account_number: trimmedAccount,
+                    bank_ifsc_code: trimmedIfsc,
+                    business_name: trimmedBusinessName,
+                    ...(paymentId ? { payment_id: paymentId } : {}),
+                    userId,
+                }),
+            });
+
+            const result = await response.json();
+
+            if (response.status === 401 || result?.code === "AUTH_REQUIRED") {
+                redirectToLogin();
+                return;
+            }
+            if (result?.error_code === "SITE_NOT_LIVE") {
+                throw new TrustScoreRequestError(
+                    "This business appears to be unreachable right now.",
+                    "SITE_NOT_LIVE"
+                );
+            }
+            if (!response.ok) {
+                throw new TrustScoreRequestError(
+                    result.error || result.message || t.errors.generalError,
+                    result.error_code
+                );
+            }
+            sessionStorage.removeItem("verification-payment-id");
+
+            // Bank account verification always gets its own result page, for a
+            // verified account and a failed one alike, so the outcome never
+            // renders inline underneath the hero. The slug travels with it so
+            // that page can still link through to a full scam report.
+            const slug = result.slug;
+            const hasVerification = Boolean(result.bank_account_verification);
+
+            if (hasVerification || result?.found === false) {
+                sessionStorage.setItem("bank-account-check-result", JSON.stringify({
+                    result,
+                    input: {
+                        upi_id: trimmedUpiId,
+                        account_number: trimmedAccount,
+                        ifsc: trimmedIfsc,
+                        business_name: trimmedBusinessName,
+                    },
+                }));
+                router.push("/verify-payment/result");
+            } else if (slug) {
+                if (result.detected_type === 'phone') {
+                    localStorage.setItem("phone-report-result", JSON.stringify(result));
+                    router.push(`/phone-number-validator/${slug}`);
+                } else if (result.detected_type === 'upi') {
+                    localStorage.setItem("upi-report-result", JSON.stringify(result));
+                    router.push(`/upi-id-checker/${slug}`);
+                } else {
+                    localStorage.setItem("trust-score-result", JSON.stringify(result));
+                    router.push(`/check/${slug}`);
+                }
+            } else {
+                setError(t.errors.noSlug);
+            }
+        } catch (err) {
+            if (err instanceof PaymentCancelledError) return;
+            if (err instanceof TrustScoreRequestError && err.code === "SITE_NOT_LIVE") {
+                addToast(
+                    "warning",
+                    "This business appears unreachable right now. Double-check the account number and IFSC code, then try again.",
+                    7000
+                );
+            } else {
+                setError(err instanceof Error ? err.message : t.errors.generalError);
+            }
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    const handleMessageSubmit = async () => {
+        setError("");
+        setSuggestions([]);
+        setShowNoSuggestions(false);
+        setSafeSignal(null);
+
+        const trimmedMessage = messageText.trim();
+        if (!trimmedMessage) {
+            setError("Please paste the message text to check");
+            return;
+        }
+
+        const trimmedPhoneNumber = messagePhoneNumber.trim();
+        const phoneNumber = trimmedPhoneNumber ? Number(trimmedPhoneNumber) : undefined;
+        if (trimmedPhoneNumber && (!/^\d+$/.test(trimmedPhoneNumber) || !Number.isSafeInteger(phoneNumber) || Number(phoneNumber) <= 0)) {
+            setError("Please enter a valid sender phone number");
+            return;
+        }
+
+        setLoading(true);
+
+        try {
+            const params = new URLSearchParams({ message: trimmedMessage, platform: messagePlatform });
+            if (phoneNumber !== undefined) params.set("phone_number", String(phoneNumber));
+            const response = await fetch(`/api/message-check?${params.toString()}`, {
+                method: "GET",
+                cache: "no-store",
+            });
+
+            const result = await response.json();
+
+            if (response.status === 401 || result?.code === "AUTH_REQUIRED") {
+                redirectToLogin();
+                return;
+            }
+
+            if (!response.ok) {
+                throw new Error(result?.error || result?.message || t.errors.generalError);
+            }
+
+            sessionStorage.setItem("message-check-result", JSON.stringify({
+                result,
+                input: {
+                    message: trimmedMessage,
+                    phone_number: phoneNumber,
+                    platform: messagePlatform,
+                },
+            }));
+            router.push("/message-checker/result");
+        } catch (err) {
+            setError(err instanceof Error ? err.message : t.errors.generalError);
+        } finally {
+            setLoading(false);
+        }
+    };
+
     const handleSubmit = async (e: React.FormEvent) => {
 
         e.preventDefault();
 
         if (inputType === "is_document") {
             await handleDocumentSubmit();
+            return;
+        }
+
+        if (isBankAccountMode) {
+            await handleBankAccountSubmit();
+            return;
+        }
+
+        if (isMessageTab) {
+            await handleMessageSubmit();
             return;
         }
 
@@ -335,10 +921,13 @@ export default function UrlInput({ content, initialType = "is_website" }: UrlInp
             setError(t.errors.enterUrl);
             return;
         }
-
-        setLoading(true);
+        if (inputType === "is_upi" && !/^[\w.-]+@[\w.-]+$/i.test(trimmedUrl)) {
+            setError("Please enter a valid UPI ID");
+            return;
+        }
 
         try {
+            setLoading(true);
             const result = await performApiCall(trimmedUrl, inputType);
             if (result?.found === false) {
                 const detectedType = result.detected_type === 'upi' ? 'upi' : 'phone';
@@ -418,6 +1007,7 @@ export default function UrlInput({ content, initialType = "is_website" }: UrlInp
                 setError(t.errors.noSlug);
             }
         } catch (err) {
+            if (err instanceof PaymentCancelledError) return;
             if (err instanceof TrustScoreRequestError && err.code === "SITE_NOT_LIVE") {
                 addToast(
                     "warning",
@@ -512,14 +1102,17 @@ export default function UrlInput({ content, initialType = "is_website" }: UrlInp
     };
 
     // ─── Analyzing Overlay State ───────────────────────────────────────────────
-    const analysisSteps = [
-        { id: 0, icon: Globe2, label: "Resolving domain & DNS records", color: "text-blue-500", bg: "bg-blue-50 dark:bg-blue-950/40", border: "border-blue-200 dark:border-blue-800" },
-        { id: 1, icon: Lock, label: "Verifying SSL certificate", color: "text-emerald-500", bg: "bg-emerald-50 dark:bg-emerald-950/40", border: "border-emerald-200 dark:border-emerald-800" },
-        { id: 2, icon: Database, label: "Cross-referencing scam database", color: "text-purple-500", bg: "bg-purple-50 dark:bg-purple-950/40", border: "border-purple-200 dark:border-purple-800" },
-        { id: 3, icon: Wifi, label: "Scanning network reputation", color: "text-orange-500", bg: "bg-orange-50 dark:bg-orange-950/40", border: "border-orange-200 dark:border-orange-800" },
-        { id: 4, icon: Brain, label: "Running AI trust analysis", color: "text-pink-500", bg: "bg-pink-50 dark:bg-pink-950/40", border: "border-pink-200 dark:border-pink-800" },
-        { id: 5, icon: Zap, label: "Generating safety report", color: "text-indigo-500", bg: "bg-indigo-50 dark:bg-indigo-950/40", border: "border-indigo-200 dark:border-indigo-800" },
-    ];
+    const activeSteps = inputType === "is_document"
+        ? documentAnalysisSteps
+        : isMessageTab
+            ? messageAnalysisSteps
+            : isBankAccountMode
+                ? bankAccountAnalysisSteps
+                : inputType === "is_upi"
+                    ? upiAnalysisSteps
+                    : inputType === "is_phone"
+                        ? phoneAnalysisSteps
+                        : analysisSteps;
 
     const [activeStep, setActiveStep] = useState(0);
     const [completedSteps, setCompletedSteps] = useState<number[]>([]);
@@ -528,7 +1121,7 @@ export default function UrlInput({ content, initialType = "is_website" }: UrlInp
     const stepRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
     useEffect(() => {
-        if (loading && suggestions.length === 0 && inputType !== "is_document") {
+        if (loading && suggestions.length === 0) {
             setActiveStep(0);
             setCompletedSteps([]);
             setProgress(0);
@@ -538,8 +1131,8 @@ export default function UrlInput({ content, initialType = "is_website" }: UrlInp
             stepRef.current = setInterval(() => {
                 setCompletedSteps(prev => [...prev, step]);
                 step += 1;
-                setActiveStep(Math.min(step, analysisSteps.length - 1));
-                if (step >= analysisSteps.length) clearInterval(stepRef.current!);
+                setActiveStep(Math.min(step, activeSteps.length - 1));
+                if (step >= activeSteps.length) clearInterval(stepRef.current!);
             }, 900);
 
             // Smooth progress bar (caps at 92% until real finish)
@@ -558,10 +1151,11 @@ export default function UrlInput({ content, initialType = "is_website" }: UrlInp
             if (stepRef.current) clearInterval(stepRef.current);
             if (progressRef.current) clearInterval(progressRef.current);
         };
-    }, [loading, suggestions.length, inputType, analysisSteps.length]);
+    }, [loading, suggestions.length, inputType, activeSteps.length]);
 
     return (
         <motion.div
+            id={CHECKER_ANCHOR_ID}
             initial={{ y: 10, opacity: 0 }}
             animate={{ y: 0, opacity: 1 }}
             transition={{ duration: 0.2 }}
@@ -570,7 +1164,7 @@ export default function UrlInput({ content, initialType = "is_website" }: UrlInp
             {/* ── Modern Analyzing Overlay ───────────────────────────────────── */}
             {typeof document !== "undefined" && createPortal(
                 <AnimatePresence>
-                    {loading && suggestions.length === 0 && inputType !== "is_document" && (
+                    {loading && suggestions.length === 0 && (
                     <motion.div
                         initial={{ opacity: 0 }}
                         animate={{ opacity: 1 }}
@@ -616,7 +1210,17 @@ export default function UrlInput({ content, initialType = "is_website" }: UrlInp
                                     </div>
                                     <div>
                                         <h3 className="text-lg font-bold text-gray-900 dark:text-white leading-tight">
-                                            Analyzing Security
+                                            {inputType === "is_document"
+                                                ? "Analyzing Document"
+                                                : isBankAccountMode
+                                                    ? "Verifying Bank Account"
+                                                    : isMessageTab
+                                                        ? "Analyzing Message"
+                                                        : inputType === "is_upi"
+                                                            ? "Verifying UPI ID"
+                                                            : inputType === "is_phone"
+                                                                ? "Checking Phone Number"
+                                                                : "Analyzing Security"}
                                         </h3>
                                         <p className="text-sm text-gray-500 dark:text-gray-400 mt-0.5">
                                             Powered by RakshaAI Intelligence
@@ -624,15 +1228,23 @@ export default function UrlInput({ content, initialType = "is_website" }: UrlInp
                                     </div>
                                 </div>
 
-                                {/* URL chip */}
+                                {/* URL / document chip */}
                                 <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-gray-50 dark:bg-gray-800/60 border border-gray-200 dark:border-gray-700 mb-6 min-w-0">
                                     <div className="w-1.5 h-1.5 rounded-full bg-indigo-500 flex-shrink-0 animate-pulse" />
-                                    <span className="text-xs font-medium text-gray-600 dark:text-gray-300 truncate">{url}</span>
+                                    <span className="text-xs font-medium text-gray-600 dark:text-gray-300 truncate">
+                                        {inputType === "is_document"
+                                            ? (selectedFile?.name || "Document")
+                                            : isBankAccountMode
+                                                ? [url, bankAccountNumber, bankIfscCode].filter(Boolean).join(" · ")
+                                                : isMessageTab
+                                                    ? [messagePlatform, messagePhoneNumber, messageText].filter(Boolean).join(" · ")
+                                                    : url}
+                                    </span>
                                 </div>
 
                                 {/* Steps */}
                                 <div className="space-y-2.5">
-                                    {analysisSteps.map((step, idx) => {
+                                    {activeSteps.map((step, idx) => {
                                         const Icon = step.icon;
                                         const isDone = completedSteps.includes(idx);
                                         const isActive = activeStep === idx && !isDone;
@@ -696,7 +1308,7 @@ export default function UrlInput({ content, initialType = "is_website" }: UrlInp
                                 {/* Bottom progress row */}
                                 <div className="mt-5 flex items-center justify-between">
                                     <span className="text-xs text-gray-400 dark:text-gray-500">
-                                        {completedSteps.length} / {analysisSteps.length} checks done
+                                        {completedSteps.length} / {activeSteps.length} checks done
                                     </span>
                                     <span className="text-xs font-semibold text-indigo-600 dark:text-indigo-400 tabular-nums">
                                         {Math.round(progress)}%
@@ -729,24 +1341,220 @@ export default function UrlInput({ content, initialType = "is_website" }: UrlInp
                         </p>
                     </div>
 
-                    <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4 sm:gap-2" role="group" aria-label="Choose what to check">
-                        {tabOptions.map((tab) => (
-                            <TabButton key={tab.label} tab={tab} />
-                        ))}
+                    {/* All four tabs always share one row. Their layout follows the
+                        card's own width (container query), not the viewport: on a
+                        narrow card the icon sits above the label so the four fit. */}
+                    <div className="@container">
+                        <div className="grid grid-cols-4 gap-1.5 sm:gap-2" role="group" aria-label="Choose what to check">
+                            {tabOptions.map((tab) => (
+                                <TabButton key={tab.label} tab={tab} />
+                            ))}
+                        </div>
                     </div>
+
+                    {isUpiTab && (
+                        <div className="mt-2.5 inline-flex items-center gap-1 rounded-full border border-violet-200 bg-violet-50 p-1 dark:border-violet-800 dark:bg-violet-950/40">
+                            {(
+                                [
+                                    { key: "upi" as const, label: "UPI", icon: <IndianRupee className="h-3.5 w-3.5" strokeWidth={2.2} /> },
+                                    { key: "bank_account" as const, label: "Bank Account", icon: <Landmark className="h-3.5 w-3.5" strokeWidth={2.15} /> },
+                                ]
+                            ).map((sub) => {
+                                const active = upiVerifyMode === sub.key;
+                                return (
+                                    <button
+                                        key={sub.key}
+                                        type="button"
+                                        aria-pressed={active}
+                                        onClick={() => {
+                                            setUpiVerifyMode(sub.key);
+                                            setError("");
+                                            if (sub.key === "upi") resetBankAccountFields();
+                                        }}
+                                        className={`flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                                            active
+                                                ? "bg-white text-violet-700 shadow-sm dark:bg-gray-900 dark:text-violet-300"
+                                                : "text-violet-600/70 hover:text-violet-700 dark:text-violet-400/70 dark:hover:text-violet-300"
+                                        }`}
+                                    >
+                                        {sub.icon}
+                                        {sub.label}
+                                    </button>
+                                );
+                            })}
+                        </div>
+                    )}
+
+                    {isBankAccountMode && (
+                        <div className="mt-2.5 flex items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50/80 px-3 py-2 text-xs dark:border-emerald-900 dark:bg-emerald-950/30">
+                            <div className="flex min-w-0 items-center gap-2">
+                                <Lock className="h-4 w-4 flex-shrink-0 text-emerald-600 dark:text-emerald-400" />
+                                <span className="truncate font-semibold text-emerald-900 dark:text-emerald-200">
+                                    {checksRemaining > 0
+                                        ? `${checksRemaining} paid check${checksRemaining === 1 ? "" : "s"} available`
+                                        : pricingLoading && !pricing
+                                            ? "Loading secure price..."
+                                            : formattedVerificationPrice
+                                                ? `${formattedVerificationPrice} per verification (GST included)`
+                                                : "Price confirmed securely before payment"}
+                                </span>
+                            </div>
+                            <span className="flex-shrink-0 text-[10px] font-bold uppercase tracking-wide text-emerald-700 dark:text-emerald-400">
+                                Razorpay
+                            </span>
+                        </div>
+                    )}
 
                     <div className="mb-1.5 mt-3 flex items-end justify-between gap-3 px-0.5">
                         <label
-                            htmlFor={inputType === "is_document" ? "scam-document-input" : "scam-text-input"}
+                            htmlFor={
+                                inputType === "is_document"
+                                    ? "scam-document-input"
+                                    : isBankAccountMode
+                                        ? "scam-upi-id-input"
+                                        : isMessageTab
+                                            ? "scam-message-input"
+                                            : "scam-text-input"
+                            }
                             className="text-xs font-bold text-gray-800 dark:text-gray-200"
                         >
-                            {activeMode.label}
+                            {activeLabel}
                         </label>
                         <span className="hidden truncate text-[11px] text-gray-400 dark:text-gray-500 sm:block">
-                            {activeMode.hint}
+                            {activeHint}
                         </span>
                     </div>
 
+                    {isMessageTab ? (
+                        <div className="space-y-2">
+                            <div className="rounded-xl border-2 border-violet-300 bg-white shadow-sm transition-all duration-200 focus-within:border-violet-600 focus-within:ring-4 focus-within:ring-violet-100 dark:border-violet-700 dark:bg-gray-900 dark:focus-within:border-violet-400 dark:focus-within:ring-violet-950/70">
+                                <textarea
+                                    id="scam-message-input"
+                                    ref={messageTextRef}
+                                    value={messageText}
+                                    onChange={(e) => { setMessageText(e.target.value); setError(""); }}
+                                    placeholder="Paste the suspicious message here"
+                                    aria-label="Message text"
+                                    rows={3}
+                                    className="w-full resize-none bg-transparent outline-none text-sm sm:text-base font-medium text-gray-900 dark:text-white placeholder-gray-500 dark:placeholder-gray-400 py-2.5 sm:py-3 px-3"
+                                    disabled={isBusy}
+                                />
+                            </div>
+                            <div className="flex flex-col gap-2 sm:flex-row">
+                                <div className="flex flex-1 items-center gap-1.5 rounded-xl border-2 border-violet-300 bg-white p-1 shadow-sm transition-all duration-200 focus-within:border-violet-600 focus-within:ring-4 focus-within:ring-violet-100 dark:border-violet-700 dark:bg-gray-900 dark:focus-within:border-violet-400 dark:focus-within:ring-violet-950/70 sm:gap-2">
+                                    <div className="ml-1.5 flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg bg-violet-50 text-violet-600 dark:bg-violet-950/70 dark:text-violet-300">
+                                        <PhoneCall className="h-[18px] w-[18px]" strokeWidth={2.15} />
+                                    </div>
+                                    <input
+                                        id="scam-message-phone-input"
+                                        type="tel"
+                                        inputMode="numeric"
+                                        pattern="[0-9]*"
+                                        value={messagePhoneNumber}
+                                        onChange={(e) => { setMessagePhoneNumber(e.target.value.replace(/\D/g, "")); setError(""); }}
+                                        placeholder="Sender number (optional)"
+                                        aria-label="Sender phone number (optional)"
+                                        className="flex-1 min-w-0 bg-transparent outline-none text-sm sm:text-base font-medium text-gray-900 dark:text-white placeholder-gray-500 dark:placeholder-gray-400 py-2.5 sm:py-3 px-2"
+                                        disabled={isBusy}
+                                    />
+                                </div>
+                                <div className="flex flex-1 items-center gap-1.5 rounded-xl border-2 border-violet-300 bg-white p-1 shadow-sm transition-all duration-200 focus-within:border-violet-600 focus-within:ring-4 focus-within:ring-violet-100 dark:border-violet-700 dark:bg-gray-900 dark:focus-within:border-violet-400 dark:focus-within:ring-violet-950/70 sm:gap-2">
+                                    <div className="ml-1.5 flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg bg-violet-50 text-violet-600 dark:bg-violet-950/70 dark:text-violet-300">
+                                        <Smartphone className="h-[18px] w-[18px]" strokeWidth={2.15} />
+                                    </div>
+                                    <select
+                                        id="scam-message-platform-input"
+                                        value={messagePlatform}
+                                        onChange={(e) => setMessagePlatform(e.target.value)}
+                                        aria-label="Platform"
+                                        className="flex-1 min-w-0 bg-transparent outline-none text-sm sm:text-base font-medium text-gray-900 dark:text-white py-2.5 sm:py-3 px-2 cursor-pointer"
+                                        disabled={isBusy}
+                                    >
+                                        <option value="sms">SMS</option>
+                                        <option value="whatsapp">WhatsApp</option>
+                                        <option value="telegram">Telegram</option>
+                                        <option value="email">Email</option>
+                                        <option value="other">Other</option>
+                                    </select>
+                                </div>
+                            </div>
+                            <button
+                                type="submit"
+                                disabled={isBusy || !messageText.trim()}
+                                aria-label={isBusy ? "Analyzing" : "Check"}
+                                className="gradient-primary w-full text-white px-3 py-2.5 sm:px-5 sm:py-3 rounded-xl font-semibold text-sm sm:text-base hover:shadow-lg hover:brightness-105 active:scale-95 transition-all duration-150 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer relative z-20"
+                            >
+                                <div className="flex items-center justify-center gap-2">
+                                    {isBusy ? (
+                                        <>
+                                            <motion.div
+                                                animate={{ rotate: 360 }}
+                                                transition={{ duration: 1, repeat: Infinity, ease: "linear" }}
+                                                className="w-4 h-4 sm:w-5 sm:h-5 border-2 border-white border-t-transparent rounded-full animate-spin"
+                                            />
+                                            <span className="text-sm sm:text-base">{paymentProcessing ? "Opening secure payment..." : t.analyzing}</span>
+                                        </>
+                                    ) : (
+                                        <>
+                                            <Search className="h-4 w-4 sm:h-5 sm:w-5" />
+                                            <span className="text-sm sm:text-base">{t.buttonText}</span>
+                                        </>
+                                    )}
+                                </div>
+                            </button>
+                        </div>
+                    ) : isBankAccountMode ? (
+                        <div className="space-y-2">
+                            {[
+                                { id: "scam-upi-id-input", icon: <IndianRupee className="h-[18px] w-[18px]" strokeWidth={2.2} />, value: url, placeholder: "UPI ID, e.g. name@bank", ariaLabel: "UPI ID", onChange: (v: string) => setUrl(v), inputMode: "text" as const },
+                                { id: "scam-bank-account-input", icon: <Landmark className="h-[18px] w-[18px]" strokeWidth={2.15} />, value: bankAccountNumber, placeholder: "Bank account number", ariaLabel: "Bank account number", onChange: (v: string) => setBankAccountNumber(v.replace(/[^0-9]/g, "")), inputMode: "numeric" as const },
+                                { id: "scam-bank-ifsc-input", icon: <Hash className="h-[18px] w-[18px]" strokeWidth={2.15} />, value: bankIfscCode, placeholder: "IFSC code, e.g. IDFB0043821", ariaLabel: "Bank IFSC code", onChange: (v: string) => setBankIfscCode(v.replace(/[^a-zA-Z0-9]/g, "").slice(0, 11).toUpperCase()), inputMode: "text" as const, uppercase: true, maxLength: 11 },
+                                { id: "scam-bank-business-input", icon: <Building2 className="h-[18px] w-[18px]" strokeWidth={2.15} />, value: businessName, placeholder: "Business name", ariaLabel: "Business name", onChange: (v: string) => setBusinessName(v), inputMode: "text" as const },
+                            ].map((field) => (
+                                <div key={field.id} className="flex items-center gap-1.5 rounded-xl border-2 border-violet-300 bg-white p-1 shadow-sm transition-all duration-200 focus-within:border-violet-600 focus-within:ring-4 focus-within:ring-violet-100 dark:border-violet-700 dark:bg-gray-900 dark:focus-within:border-violet-400 dark:focus-within:ring-violet-950/70 sm:gap-2">
+                                    <div className="ml-1.5 flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg bg-violet-50 text-violet-600 dark:bg-violet-950/70 dark:text-violet-300">
+                                        {field.icon}
+                                    </div>
+                                    <input
+                                        id={field.id}
+                                        type="text"
+                                        inputMode={field.inputMode}
+                                        maxLength={field.maxLength}
+                                        value={field.value}
+                                        onChange={(e) => { field.onChange(e.target.value); setError(""); }}
+                                        placeholder={field.placeholder}
+                                        aria-label={field.ariaLabel}
+                                        className={`flex-1 min-w-0 bg-transparent outline-none text-sm sm:text-base font-medium text-gray-900 dark:text-white placeholder-gray-500 dark:placeholder-gray-400 py-2.5 sm:py-3 px-2 ${field.uppercase ? "uppercase placeholder:normal-case" : ""}`}
+                                        disabled={isBusy}
+                                    />
+                                </div>
+                            ))}
+                            <button
+                                type="submit"
+                                disabled={isBusy || !url.trim() || !bankAccountNumber.trim() || bankIfscCode.trim().length !== 11 || !businessName.trim()}
+                                aria-label={isBusy ? "Processing" : verificationButtonText}
+                                className="gradient-primary w-full text-white px-3 py-2.5 sm:px-5 sm:py-3 rounded-xl font-semibold text-sm sm:text-base hover:shadow-lg hover:brightness-105 active:scale-95 transition-all duration-150 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer relative z-20"
+                            >
+                                <div className="flex items-center justify-center gap-2">
+                                    {isBusy ? (
+                                        <>
+                                            <motion.div
+                                                animate={{ rotate: 360 }}
+                                                transition={{ duration: 1, repeat: Infinity, ease: "linear" }}
+                                                className="w-4 h-4 sm:w-5 sm:h-5 border-2 border-white border-t-transparent rounded-full animate-spin"
+                                            />
+                                            <span className="text-sm sm:text-base">{paymentProcessing ? "Opening secure payment..." : t.analyzing}</span>
+                                        </>
+                                    ) : (
+                                        <>
+                                            <Search className="h-4 w-4 sm:h-5 sm:w-5" />
+                                            <span className="text-sm sm:text-base">{verificationButtonText}</span>
+                                        </>
+                                    )}
+                                </div>
+                            </button>
+                        </div>
+                    ) : (
                     <div className="flex flex-row items-center gap-1.5 rounded-xl border-2 border-violet-300 bg-white p-1 shadow-sm transition-all duration-200 focus-within:border-violet-600 focus-within:ring-4 focus-within:ring-violet-100 dark:border-violet-700 dark:bg-gray-900 dark:focus-within:border-violet-400 dark:focus-within:ring-violet-950/70 sm:gap-2">
                         {inputType === "is_document" ? (
                             <div className="flex items-center flex-1 min-w-0">
@@ -756,8 +1564,8 @@ export default function UrlInput({ content, initialType = "is_website" }: UrlInp
                                     type="file"
                                     accept={DOCUMENT_ACCEPTED_TYPES.join(",")}
                                     className="hidden"
-                                    disabled={loading}
-                                    onChange={(e) => handleFileSelect(e.target.files?.[0] || null)}
+                                    disabled={isBusy || checkingPages}
+                                    onChange={(e) => void handleFileSelect(e.target.files?.[0] || null)}
                                 />
                                 {selectedFile ? (
                                     <div className="flex items-center flex-1 min-w-0 gap-2 py-2.5 sm:py-3 lg:py-3.5 px-2">
@@ -782,12 +1590,12 @@ export default function UrlInput({ content, initialType = "is_website" }: UrlInp
                                 ) : (
                                     <button
                                         type="button"
-                                        disabled={loading}
+                                        disabled={isBusy || checkingPages}
                                         onClick={() => fileInputRef.current?.click()}
                                         className="flex-1 min-w-0 flex items-center gap-2 text-left py-2.5 sm:py-3 lg:py-3.5 px-2 pl-3 sm:pl-4 text-sm sm:text-base font-medium text-gray-600 dark:text-gray-300 disabled:cursor-not-allowed"
                                     >
                                         <Paperclip className="h-4 w-4 sm:h-5 sm:w-5 text-violet-600 dark:text-violet-400 flex-shrink-0" />
-                                        <span className="truncate">Choose an offer letter, invoice, ID, or receipt</span>
+                                        <span className="truncate">{checkingPages ? "Checking the document..." : "Choose an offer letter, invoice, ID, or receipt"}</span>
                                     </button>
                                 )}
                             </div>
@@ -808,25 +1616,25 @@ export default function UrlInput({ content, initialType = "is_website" }: UrlInp
                                     placeholder={activeMode.placeholder || t.placeholder}
                                     aria-label={activeMode.label}
                                     className="flex-1 min-w-0 bg-transparent outline-none text-sm sm:text-base font-medium text-gray-900 dark:text-white placeholder-gray-500 dark:placeholder-gray-400 py-2.5 sm:py-3 lg:py-3.5 px-2 truncate"
-                                    disabled={loading}
+                                    disabled={isBusy}
                                 />
                             </div>
                         )}
                         <button
                             type="submit"
-                            disabled={loading || (inputType === "is_document" && !selectedFile)}
-                            aria-label={loading ? "Analyzing" : "Check"}
+                            disabled={isBusy || checkingPages || (inputType === "is_document" && !selectedFile)}
+                            aria-label={isBusy ? "Processing" : "Check"}
                             className="gradient-primary flex-shrink-0 text-white px-3 py-2.5 sm:px-5 sm:py-3 lg:px-6 lg:py-3.5 rounded-xl font-semibold text-sm sm:text-base whitespace-nowrap hover:shadow-lg hover:brightness-105 active:scale-95 transition-all duration-150 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer relative z-20"
                         >
                             <div className="flex items-center justify-center gap-2">
-                                {loading ? (
+                                {isBusy ? (
                                     <>
                                         <motion.div
                                             animate={{ rotate: 360 }}
                                             transition={{ duration: 1, repeat: Infinity, ease: "linear" }}
                                             className="w-4 h-4 sm:w-5 sm:h-5 border-2 border-white border-t-transparent rounded-full animate-spin"
                                         />
-                                        <span className="text-sm sm:text-base">{t.analyzing}</span>
+                                        <span className="text-sm sm:text-base">{paymentProcessing ? "Opening secure payment..." : t.analyzing}</span>
                                     </>
                                 ) : (
                                     <>
@@ -837,9 +1645,10 @@ export default function UrlInput({ content, initialType = "is_website" }: UrlInp
                             </div>
                         </button>
                     </div>
+                    )}
 
                     <p className="mt-1.5 px-0.5 text-[11px] text-gray-500 dark:text-gray-400 sm:hidden">
-                        {activeMode.hint}
+                        {activeHint}
                     </p>
                 </div>
                 {/* Error Message */}
@@ -910,6 +1719,7 @@ export default function UrlInput({ content, initialType = "is_website" }: UrlInp
                                     </svg>
                                 </button>
                             </div>
+
                         </motion.div>
                     )}
                 </AnimatePresence>

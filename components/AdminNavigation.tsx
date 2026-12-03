@@ -19,7 +19,8 @@ import {
   XCircle,
   Database,
   Shield,
-  Briefcase
+  Briefcase,
+  CreditCard
 } from 'lucide-react';
 
 interface AdminNavbarProps {
@@ -206,10 +207,28 @@ export function AdminSidebar({ currentPage }: AdminSidebarProps) {
       current: currentPage === 'business-applications',
     },
     {
+      name: 'Payment History',
+      href: '/admin/transactions',
+      icon: CreditCard,
+      current: currentPage === 'transactions',
+    },
+    {
       name: 'Scanned Data',
       href: '/admin/scanned-data',
       icon: Database,
       current: currentPage === 'scanned-data',
+    },
+    {
+      name: 'User Behaviour',
+      href: '/admin/user-behaviour',
+      icon: Users,
+      current: currentPage === 'user-behaviour',
+    },
+    {
+      name: 'Promotional Messages',
+      href: '/admin/promotional-messages',
+      icon: MessageSquare,
+      current: currentPage === 'promotional-messages',
     },
     // {
     //   name: 'Analytics',

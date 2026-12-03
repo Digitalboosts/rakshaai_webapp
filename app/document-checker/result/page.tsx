@@ -3,7 +3,10 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import DefaultLayout from "@/components/DefaultLayout";
+import CopySectionButton from "@/components/ui/CopySectionButton";
 import WebsiteTrustReportBody from "@/app/check/components/WebsiteTrustReportBody";
+import { copyReportSection, getFullReportCopyText, getVerdictConfig } from "@/lib/website-trust-report";
+import { getWebsiteReportScore } from "@/lib/seo/report-indexability";
 import {
     ShieldCheck,
     ShieldAlert,
@@ -20,6 +23,7 @@ import {
     Hash,
     Link as LinkIcon,
     FileText,
+    Sparkles,
 } from "lucide-react";
 
 type DocumentAnalysis = {
@@ -40,11 +44,19 @@ type DocumentAnalysis = {
     urls_and_domains?: string[];
     page_count_reviewed?: number;
     additional_information?: Record<string, unknown>;
+    /**
+     * Points the analyser wants a human to confirm. These sit at the analysis
+     * level, not inside `authenticity`, and a document can carry red flags
+     * while still reporting is_suspicious: false with high confidence, so they
+     * must be read separately or the verdict will overstate how clean it is.
+     */
+    red_flags?: string[];
     authenticity?: {
         is_suspicious?: boolean;
         confidence?: string;
         suspicious_indicators?: string[];
         logical_inconsistencies?: string[];
+        cross_page_consistency_notes?: string[];
         visual_quality_notes?: string;
     };
 };
@@ -67,6 +79,7 @@ type AnalyzeResponse = {
     success?: boolean;
     error?: string;
     document_analysis?: DocumentAnalysis;
+    document_summary?: string;
     data?: BusinessTrustResponse;
     is_pdf?: boolean;
     metadata?: {
@@ -106,6 +119,41 @@ function formatFieldValue(value: unknown) {
     if (typeof value === "boolean") return value ? "Yes" : "No";
     const str = String(value);
     return str.replace(/([A-Za-z])(\d{4})\b/g, "$1 $2");
+}
+
+// Mirrors FieldEntry's recursive JSX rendering, but produces indented plain
+// text instead  this is what "Copy" buttons put on the clipboard, so users
+// get a readable report instead of a raw JSON dump.
+function formatEntryAsText(label: string, value: unknown, indent = ""): string {
+    const heading = humanizeKey(label);
+
+    if (value === null || value === undefined || value === "") {
+        return `${indent}${heading}: `;
+    }
+
+    if (Array.isArray(value)) {
+        const isRecordList = value.length > 0 && value.every((item) => typeof item === "object" && item !== null && !Array.isArray(item));
+
+        if (isRecordList) {
+            const items = value
+                .map((item, i) => `${indent}  ${i + 1}.\n${formatEntriesAsText(Object.entries(item as Record<string, unknown>), `${indent}     `)}`)
+                .join("\n");
+            return `${indent}${heading}:\n${items}`;
+        }
+
+        const list = value.map((item) => (typeof item === "object" && item !== null ? JSON.stringify(item) : formatFieldValue(item))).join(", ");
+        return `${indent}${heading}: ${list}`;
+    }
+
+    if (typeof value === "object") {
+        return `${indent}${heading}:\n${formatEntriesAsText(Object.entries(value as Record<string, unknown>), `${indent}  `)}`;
+    }
+
+    return `${indent}${heading}: ${formatFieldValue(value)}`;
+}
+
+function formatEntriesAsText(entries: [string, unknown][], indent = "") {
+    return entries.map(([key, value]) => formatEntryAsText(key, value, indent)).join("\n");
 }
 
 function removeUnavailableMetadata(value: unknown): unknown {
@@ -148,7 +196,7 @@ function FieldIcon({ label, className }: { label: string; className?: string }) 
     return <FileText className={className} />;
 }
 
-function getDocumentVerdictConfig(isSuspicious: boolean, confidence?: string) {
+function getDocumentVerdictConfig(isSuspicious: boolean, confidence?: string, flagCount = 0) {
     if (isSuspicious) {
         return {
             verdict: "Suspicious Document",
@@ -158,7 +206,24 @@ function getDocumentVerdictConfig(isSuspicious: boolean, confidence?: string) {
             percent: 15,
         };
     }
+
     const conf = (confidence || "").toLowerCase();
+
+    // A document can pass the tampering check and still carry points that do
+    // not add up, such as an acceptance deadline that falls before the letter
+    // date. Calling that "Looks Genuine" tells the reader the opposite of what
+    // the analysis found, so any raised flag downgrades the verdict.
+    if (flagCount > 0) {
+        const base = conf === "high" ? 78 : conf === "medium" ? 62 : 50;
+        return {
+            verdict: "Verify Before You Rely On It",
+            sub: `No signs of tampering were found, but our analysis raised ${flagCount} point${flagCount === 1 ? "" : "s"} that ${flagCount === 1 ? "does" : "do"} not add up. Confirm ${flagCount === 1 ? "it" : "them"} with the issuer before acting on this document.`,
+            color: "#f59e0b",
+            light: "#fef3c7",
+            percent: Math.max(45, base - flagCount * 6),
+        };
+    }
+
     if (conf === "high") {
         return {
             verdict: "Looks Genuine",
@@ -339,6 +404,7 @@ export default function DocumentCheckerResultPage() {
     }
 
     const doc = result.document_analysis || {};
+    const documentSummary = result.document_summary;
     const businessResponse = result.data;
     const reportData = businessResponse?.data;
     const slug = businessResponse?.slug;
@@ -358,8 +424,14 @@ export default function DocumentCheckerResultPage() {
         reportData?.url_details?.complete_domain ||
         "the issuing company";
 
-    const docConfig = getDocumentVerdictConfig(isSuspicious, authenticity.confidence);
-    const flagCount = (authenticity.suspicious_indicators?.length || 0) + (authenticity.logical_inconsistencies?.length || 0);
+    const redFlags = doc.red_flags || [];
+    const suspiciousIndicators = authenticity.suspicious_indicators || [];
+    const logicalInconsistencies = authenticity.logical_inconsistencies || [];
+    const consistencyNotes = authenticity.cross_page_consistency_notes || [];
+    const allFlags = [...redFlags, ...suspiciousIndicators, ...logicalInconsistencies];
+    const flagCount = allFlags.length;
+    const docConfig = getDocumentVerdictConfig(isSuspicious, authenticity.confidence, flagCount);
+    const hasConcerns = isSuspicious || flagCount > 0;
     const presenceFlags: { label: string; value?: boolean | null }[] = [
         { label: "Logo", value: doc.logo_present },
         { label: "Branding", value: doc.branding_present },
@@ -367,6 +439,71 @@ export default function DocumentCheckerResultPage() {
         { label: "Seal/Stamp", value: doc.seal_or_stamp_present },
         { label: "QR Code", value: doc.qr_codes_present },
     ];
+
+    // Every section of the page as one plain-text document, so the button in
+    // the hero copies the whole report rather than just the verdict. Section
+    // bodies reuse the same builders the per-section buttons use, so the two
+    // can never drift apart.
+    const contactEntries = ([
+        ["Emails", doc.email_addresses?.length ? doc.email_addresses.join(", ") : undefined],
+        ["Phone Numbers", doc.phone_numbers?.length ? doc.phone_numbers.join(", ") : undefined],
+        ["Addresses", doc.addresses?.length ? doc.addresses.join(", ") : undefined],
+        ["Reference Numbers", doc.reference_or_document_numbers?.length ? doc.reference_or_document_numbers.join(", ") : undefined],
+        ["Important Dates", doc.important_dates?.length ? doc.important_dates.map(formatFieldValue).join(", ") : undefined],
+        ["URLs / Domains", doc.urls_and_domains?.length ? doc.urls_and_domains.join(", ") : undefined],
+    ] as [string, unknown][]).filter(([, value]) => value !== undefined);
+
+    const businessTrustLevel = reportData ? getWebsiteReportScore(reportData) : null;
+    const businessReportText = reportData
+        ? getFullReportCopyText(reportData, {
+            domain,
+            verdict: getVerdictConfig(businessTrustLevel).verdict,
+            score10: Math.round((businessTrustLevel?.percent ?? 0) / 10),
+            percent: businessTrustLevel?.percent ?? null,
+            shareUrl: slug ? `https://rakshaai.co/check/${slug}` : undefined,
+            firstCheckedAt: businessResponse?.created_at,
+            lastUpdatedAt: businessResponse?.updated_at,
+        })
+        : "";
+
+    const fullReportCopyText = [
+        [
+            "RakshaAI Document Analysis Report",
+            result.metadata?.file_name || doc.document_type || "Document",
+            "",
+            `Document type: ${doc.document_type || "Not identified"}`,
+            doc.issuing_authority_or_company ? `Issued by: ${doc.issuing_authority_or_company}` : "",
+            doc.primary_person_name ? `Issued for: ${doc.primary_person_name}` : "",
+            `Verdict: ${docConfig.verdict}`,
+            `Confidence: ${authenticity.confidence || "Unknown"}`,
+            `Flags raised: ${flagCount > 0 ? flagCount : "None"}`,
+            `Fields found: ${extractedFieldEntries.length}`,
+        ].filter(Boolean).join("\n"),
+        copyReportSection("VERDICT", docConfig.sub),
+        copyReportSection("DOCUMENT SUMMARY", documentSummary || ""),
+        copyReportSection(
+            flagCount > 0 && !isSuspicious ? "POINTS TO VERIFY" : "FLAGS DETECTED",
+            allFlags.map((item) => `- ${item}`).join("\n")
+        ),
+        copyReportSection("CHECKS THAT PASSED", consistencyNotes.map((item) => `- ${item}`).join("\n")),
+        copyReportSection(
+            "VISUAL CHECKS",
+            presenceFlags
+                .filter((flag) => flag.value != null)
+                .map((flag) => `- ${flag.label}: ${flag.value ? "Present" : "Missing"}`)
+                .join("\n")
+        ),
+        copyReportSection("EXTRACTED DETAILS", extractedFieldEntries.length ? formatEntriesAsText(extractedFieldEntries) : ""),
+        copyReportSection("ADDITIONAL INFORMATION", additionalInfoEntries.length ? formatEntriesAsText(additionalInfoEntries) : ""),
+        copyReportSection("CONTACT AND REFERENCE INFO", contactEntries.length ? formatEntriesAsText(contactEntries) : ""),
+        copyReportSection("DOCUMENT METADATA", metadataEntries.length ? formatEntriesAsText(metadataEntries) : ""),
+        businessReportText
+            ? copyReportSection(`ISSUING COMPANY TRUST REPORT (${domain})`, businessReportText)
+            : "",
+        "Generated by RakshaAI. Automated analysis only, not a guarantee of authenticity.",
+    ]
+        .filter(Boolean)
+        .join("\n\n");
 
     return (
         <DefaultLayout>
@@ -400,6 +537,7 @@ export default function DocumentCheckerResultPage() {
                                         Confidence: {authenticity.confidence}
                                     </span>
                                 )}
+                                <CopySectionButton text={fullReportCopyText} buttonText="Copy full report" label="Full document report" className="ml-auto" />
                             </div>
 
                             {doc.issuing_authority_or_company && (
@@ -417,7 +555,7 @@ export default function DocumentCheckerResultPage() {
                                     className="inline-flex items-center gap-2 rounded-2xl px-4 py-2 text-base sm:text-lg font-extrabold text-white shadow-lg"
                                     style={{ backgroundColor: docConfig.color, boxShadow: `0 18px 35px ${docConfig.color}30` }}
                                 >
-                                    {isSuspicious ? <ShieldAlert className="h-5 w-5" /> : <ShieldCheck className="h-5 w-5" />}
+                                    {hasConcerns ? <ShieldAlert className="h-5 w-5" /> : <ShieldCheck className="h-5 w-5" />}
                                     {docConfig.verdict}
                                 </span>
                             </div>
@@ -456,7 +594,7 @@ export default function DocumentCheckerResultPage() {
                                     >
                                         <div className="grid h-32 w-32 place-items-center rounded-full bg-white shadow-lg ring-1 ring-violet-100 dark:bg-gray-900 dark:ring-violet-900/50">
                                             <div className="text-center">
-                                                {isSuspicious ? (
+                                                {hasConcerns ? (
                                                     <ShieldAlert className="h-8 w-8 mx-auto mb-1" style={{ color: docConfig.color }} />
                                                 ) : (
                                                     <ShieldCheck className="h-8 w-8 mx-auto mb-1" style={{ color: docConfig.color }} />
@@ -514,6 +652,30 @@ export default function DocumentCheckerResultPage() {
             </section>
 
             {/* ═══════════════════════════════════════════════════
+                AI DOCUMENT SUMMARY
+            ═══════════════════════════════════════════════════ */}
+            {documentSummary && (
+                <section className="bg-slate-50 dark:bg-gray-950 pb-4">
+                    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+                        <div className="rounded-3xl border border-violet-100 dark:border-violet-900/50 bg-white dark:bg-gray-900 p-6 sm:p-8 shadow-sm">
+                            <div className="flex items-start justify-between gap-3 mb-3">
+                                <div className="flex items-center gap-3">
+                                    <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-violet-500 to-indigo-600 flex items-center justify-center flex-shrink-0">
+                                        <Sparkles className="w-4 h-4 text-white" />
+                                    </div>
+                                    <h2 className="text-lg font-bold text-gray-900 dark:text-white">Document Summary</h2>
+                                </div>
+                                <CopySectionButton label="Document Summary" text={documentSummary} />
+                            </div>
+                            <p className="text-sm sm:text-base text-gray-600 dark:text-gray-300 leading-relaxed">
+                                {documentSummary}
+                            </p>
+                        </div>
+                    </div>
+                </section>
+            )}
+
+            {/* ═══════════════════════════════════════════════════
                 EVIDENCE STRIP
             ═══════════════════════════════════════════════════ */}
             <section className="bg-slate-50 dark:bg-gray-950 pb-4">
@@ -546,21 +708,90 @@ export default function DocumentCheckerResultPage() {
 
             <section className="bg-slate-50 dark:bg-gray-950 pb-10 sm:pb-14">
                 <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-                    {/* Authenticity flags */}
-                    {(authenticity.suspicious_indicators?.length || authenticity.logical_inconsistencies?.length) ? (
-                        <div className="mt-6 rounded-2xl border border-red-200 dark:border-red-900/50 bg-red-50 dark:bg-red-950/20 p-6">
-                            <h2 className="text-lg font-bold text-red-700 dark:text-red-400 mb-3">Flags Detected</h2>
-                            <ul className="space-y-2 text-sm text-red-700 dark:text-red-300 list-disc list-inside">
-                                {authenticity.suspicious_indicators?.map((item, i) => <li key={`si-${i}`}>{item}</li>)}
-                                {authenticity.logical_inconsistencies?.map((item, i) => <li key={`li-${i}`}>{item}</li>)}
-                            </ul>
+                    {/* Points to verify. Red flags are grouped separately from
+                        tampering indicators because they mean different things:
+                        a red flag is something to confirm with the issuer, an
+                        indicator is a sign the document itself was altered. */}
+                    {flagCount > 0 ? (
+                        <div className={`mt-6 rounded-2xl border p-6 ${isSuspicious
+                            ? "border-red-200 bg-red-50 dark:border-red-900/50 dark:bg-red-950/20"
+                            : "border-amber-200 bg-amber-50 dark:border-amber-900/50 dark:bg-amber-950/20"}`}>
+                            <div className="mb-1 flex items-start justify-between gap-3">
+                                <h2 className={`text-lg font-bold ${isSuspicious ? "text-red-700 dark:text-red-400" : "text-amber-700 dark:text-amber-400"}`}>
+                                    {isSuspicious ? "Flags Detected" : `${flagCount} Point${flagCount === 1 ? "" : "s"} To Verify`}
+                                </h2>
+                                <CopySectionButton
+                                    label={isSuspicious ? "Flags Detected" : "Points to verify"}
+                                    text={allFlags.map((item) => `- ${item}`).join("\n")}
+                                />
+                            </div>
+                            <p className="mb-4 text-sm text-slate-600 dark:text-gray-400">
+                                {isSuspicious
+                                    ? "These are signs the document may have been altered. Confirm directly with the issuer before acting on it."
+                                    : "The document passed the tampering check, but these details did not add up. Ask the issuer about each one before you act on it."}
+                            </p>
+
+                            {redFlags.length > 0 && (
+                                <ul className="space-y-2.5">
+                                    {redFlags.map((item, i) => (
+                                        <li key={`rf-${i}`} className="flex gap-2.5 text-sm text-slate-800 dark:text-gray-200">
+                                            <span className={`mt-1.5 h-1.5 w-1.5 flex-shrink-0 rounded-full ${isSuspicious ? "bg-red-500" : "bg-amber-500"}`} aria-hidden="true" />
+                                            <span>{item}</span>
+                                        </li>
+                                    ))}
+                                </ul>
+                            )}
+
+                            {(suspiciousIndicators.length > 0 || logicalInconsistencies.length > 0) && (
+                                <div className={redFlags.length > 0 ? "mt-4 border-t border-black/5 pt-4 dark:border-white/10" : ""}>
+                                    <p className="mb-2 text-xs font-bold uppercase tracking-wider text-red-600 dark:text-red-400">
+                                        Signs of tampering or inconsistency
+                                    </p>
+                                    <ul className="space-y-2.5">
+                                        {suspiciousIndicators.map((item, i) => (
+                                            <li key={`si-${i}`} className="flex gap-2.5 text-sm text-slate-800 dark:text-gray-200">
+                                                <span className="mt-1.5 h-1.5 w-1.5 flex-shrink-0 rounded-full bg-red-500" aria-hidden="true" />
+                                                <span>{item}</span>
+                                            </li>
+                                        ))}
+                                        {logicalInconsistencies.map((item, i) => (
+                                            <li key={`li-${i}`} className="flex gap-2.5 text-sm text-slate-800 dark:text-gray-200">
+                                                <span className="mt-1.5 h-1.5 w-1.5 flex-shrink-0 rounded-full bg-red-500" aria-hidden="true" />
+                                                <span>{item}</span>
+                                            </li>
+                                        ))}
+                                    </ul>
+                                </div>
+                            )}
                         </div>
                     ) : null}
+
+                    {/* Checks that passed. Balances the flags above so a reader
+                        can see what the analysis actually confirmed. */}
+                    {consistencyNotes.length > 0 && (
+                        <div className="mt-6 rounded-2xl border border-emerald-200 bg-emerald-50/60 p-6 dark:border-emerald-900/50 dark:bg-emerald-950/20">
+                            <div className="mb-3 flex items-start justify-between gap-3">
+                                <h2 className="text-lg font-bold text-emerald-700 dark:text-emerald-400">Checks That Passed</h2>
+                                <CopySectionButton label="Checks that passed" text={consistencyNotes.map((item) => `- ${item}`).join("\n")} />
+                            </div>
+                            <ul className="space-y-2.5">
+                                {consistencyNotes.map((item, i) => (
+                                    <li key={`cn-${i}`} className="flex gap-2.5 text-sm text-slate-800 dark:text-gray-200">
+                                        <ShieldCheck className="mt-0.5 h-4 w-4 flex-shrink-0 text-emerald-500" aria-hidden="true" />
+                                        <span>{item}</span>
+                                    </li>
+                                ))}
+                            </ul>
+                        </div>
+                    )}
 
                     {/* Extracted fields */}
                     {extractedFieldEntries.length > 0 && (
                         <div className="mt-6 rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 p-6 sm:p-8">
-                            <h2 className="text-lg font-bold text-gray-900 dark:text-white mb-2">Extracted Details</h2>
+                            <div className="flex items-start justify-between gap-3">
+                                <h2 className="text-lg font-bold text-gray-900 dark:text-white mb-2">Extracted Details</h2>
+                                <CopySectionButton label="Extracted Details" text={formatEntriesAsText(extractedFieldEntries)} />
+                            </div>
                             <p className="text-sm text-gray-500 dark:text-gray-400 mb-1">
                                 {extractedFieldEntries.length} field{extractedFieldEntries.length === 1 ? "" : "s"} read directly from the document
                             </p>
@@ -575,7 +806,10 @@ export default function DocumentCheckerResultPage() {
                     {/* Additional information (e.g. salary components, appendices) */}
                     {additionalInfoEntries.length > 0 && (
                         <div className="mt-6 rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 p-6 sm:p-8">
-                            <h2 className="text-lg font-bold text-gray-900 dark:text-white mb-5">Additional Information</h2>
+                            <div className="flex items-start justify-between gap-3 mb-5">
+                                <h2 className="text-lg font-bold text-gray-900 dark:text-white">Additional Information</h2>
+                                <CopySectionButton label="Additional Information" text={formatEntriesAsText(additionalInfoEntries)} />
+                            </div>
                             <div className="grid grid-cols-1 sm:grid-cols-2 sm:gap-x-8 gap-y-1">
                                 {additionalInfoEntries.map(([key, value]) => (
                                     <FieldEntry key={key} label={key} value={value} />
@@ -587,11 +821,14 @@ export default function DocumentCheckerResultPage() {
                     {/* Source file and PDF metadata */}
                     {metadataEntries.length > 0 && (
                         <div className="mt-6 rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 p-6 sm:p-8">
-                            <div className="mb-5">
-                                <h2 className="text-lg font-bold text-gray-900 dark:text-white">Document Metadata</h2>
-                                <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
-                                    Technical properties read from the uploaded {result.is_pdf ? "PDF" : "document"}
-                                </p>
+                            <div className="mb-5 flex items-start justify-between gap-3">
+                                <div>
+                                    <h2 className="text-lg font-bold text-gray-900 dark:text-white">Document Metadata</h2>
+                                    <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
+                                        Technical properties read from the uploaded {result.is_pdf ? "PDF" : "document"}
+                                    </p>
+                                </div>
+                                <CopySectionButton label="Document Metadata" text={formatEntriesAsText(metadataEntries)} />
                             </div>
                             <div className="grid grid-cols-1 sm:grid-cols-2 sm:gap-x-8 gap-y-1">
                                 {metadataEntries.map(([key, value]) => (
@@ -604,7 +841,20 @@ export default function DocumentCheckerResultPage() {
                     {/* Contact / reference info */}
                     {(doc.email_addresses?.length || doc.phone_numbers?.length || doc.addresses?.length || doc.reference_or_document_numbers?.length || doc.important_dates?.length || doc.urls_and_domains?.length) ? (
                         <div className="mt-6 rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 p-6 sm:p-8">
-                            <h2 className="text-lg font-bold text-gray-900 dark:text-white mb-2">Contact &amp; Reference Info</h2>
+                            <div className="flex items-start justify-between gap-3 mb-2">
+                                <h2 className="text-lg font-bold text-gray-900 dark:text-white">Contact &amp; Reference Info</h2>
+                                <CopySectionButton
+                                    label="Contact & Reference Info"
+                                    text={formatEntriesAsText([
+                                        ["Emails", doc.email_addresses?.length ? doc.email_addresses.join(", ") : undefined],
+                                        ["Phone Numbers", doc.phone_numbers?.length ? doc.phone_numbers.join(", ") : undefined],
+                                        ["Addresses", doc.addresses?.length ? doc.addresses.join(", ") : undefined],
+                                        ["Reference Numbers", doc.reference_or_document_numbers?.length ? doc.reference_or_document_numbers.join(", ") : undefined],
+                                        ["Important Dates", doc.important_dates?.length ? doc.important_dates.map(formatFieldValue).join(", ") : undefined],
+                                        ["URLs / Domains", doc.urls_and_domains?.length ? doc.urls_and_domains.join(", ") : undefined],
+                                    ].filter(([, value]) => value !== undefined) as [string, unknown][])}
+                                />
+                            </div>
                             <div className="divide-y divide-gray-100 dark:divide-gray-800">
                                 {!!doc.email_addresses?.length && (
                                     <div className="flex items-start gap-3 py-3 first:pt-0">

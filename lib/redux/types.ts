@@ -205,6 +205,11 @@ export interface ReportsState {
 export interface ScannedDataState {
   scannedData: ScannedData[];
   totalCount: number;
+  // Count/pages for the active server-side filter (equals the totals when unfiltered)
+  filteredCount: number;
+  totalPages: number;
+  hasNext: boolean;
+  hasPrevious: boolean;
   isLoading: boolean;
   error: string | null;
   lastUpdated: string | null;
